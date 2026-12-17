@@ -2,17 +2,20 @@
 <html lang="de">
 <head>
 <!--
-ICU-Speak Pro – v0.4.4 (Basis: v0.4.3 / ICU-App_v0.4.3_2026-12-17.html)
+ICU-Speak Pro – v0.4.5 (Basis: v0.4.4 / ICU-App_v0.4.4_2026-12-17.html)
 Stand: 2026-12-17
 Modus: Patienten-Kommunikation (Offline-First / MediaPipe 478 3D-Landmarks + Rigider Schädel-Kern)
 Letzte Änderung:
-- Dauer-Freeze behoben: Telemetrie-Anzeigen (3D-Kopfwinkel & Kopf-Steuersignal) werden in jedem Frame unabhängig vom Blinzel-Status aktualisiert.
-- Blinzel-Vor-Schwelle (blinkOnsetThreshold) von 0.16 auf 0.32 angehoben, damit müde Augen, Reflexe oder leichtes Zusammenkneifen keinen Dauer-Freeze auslösen.
-- Anti-Lock-Schutz: Maximale ununterbrochene Blinzel-Sperrdauer (maxBlinkHoldMs = 600 ms), danach automatische Freigabe der Kopfsteuerung.
+- Smartphone-Performance-Fixes gegen 1-FPS-/Freeze-Verhalten:
+  - Smartphone-optimierte Kamera-Auflösung (640x480 / 480x360 statt 1280x720 HD).
+  - Ungenutzte 3D-Transformationsmatrix in MediaPipe deaktiviert (outputFacialTransformationMatrixes: false).
+  - Manueller GPU/CPU-Umschalter im Header sowie automatischer Watchdog-Fallback auf CPU bei extrem langsamen Frames (> 450 ms über 5 Frames).
+  - Try/Catch-Schutz in der Frame-Schleife (Vorschau friert bei Erkennungs-Stockern nicht ein).
+  - 478-Mesh-Overlay auf Mobilgeräten standardmäßig AUS (nur 6 Ankerpunkte), um Canvas-Last zu senken.
 -->
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>ICU-Speak Pro v0.4.4 – MediaPipe Face Landmarker</title>
+<title>ICU-Speak Pro v0.4.5 – MediaPipe Face Landmarker</title>
 <style>
 :root {
 --bg-primary: #0B0F17;
@@ -240,12 +243,13 @@ display: flex; align-items: center; justify-content: center; will-change: left, 
 
 <header>
 <div class="brand">
-<span class="brand-badge">v0.4.4</span>
+<span class="brand-badge">v0.4.5</span>
 <h1>ICU-Speak Pro – Patienten-Kommunikation</h1>
 </div>
 <div class="controls-group">
 <select id="cameraSelect" title="Kamera auswählen"><option value="">Kameras werden gesucht...</option></select>
 <button type="button" class="primary" id="btnStartCamera">Kamera starten</button>
+<button type="button" id="btnDelegateToggle" title="Zwischen GPU und CPU umschalten (Hilft bei 1-FPS-Hängern auf Smartphones)">Engine: GPU</button>
 <button type="button" id="btnCenterHead">Nullpunkt zentrieren</button>
 <button type="button" id="btnMicroPreset" class="active-toggle">Mikro-Modus: AN</button>
 <button type="button" id="btnBlinkToggle" class="active-toggle">2×-Blinzeln: AN</button>
@@ -260,7 +264,7 @@ display: flex; align-items: center; justify-content: center; will-change: left, 
 <span class="dot" id="camDot"></span>
 <span id="camStatusText">Bereit – Lade MediaPipe Vision Engine...</span>
 </div>
-<div id="engineStatusSummary">Dwell standardmäßig AUS • Anti-Lock-Schutz aktiv • Rigider Schädel-Kern</div>
+<div id="engineStatusSummary">Smartphone-Performance-Modus • Auto-CPU-Fallback aktiv • Rigider Schädel-Kern</div>
 </div>
 
 <main>
@@ -315,7 +319,7 @@ display: flex; align-items: center; justify-content: center; will-change: left, 
 </div>
 </div>
 <div class="canvas-toolbar">
-<button type="button" id="btnToggleMesh" class="active-toggle">478-Mesh Overlay: AN</button>
+<button type="button" id="btnToggleMesh">478-Mesh Overlay: AUS</button>
 <button type="button" id="btnPoseMixMode" class="active-toggle">Pose-Modus: Rigider Schädel</button>
 <button type="button" id="btnAutoDriftToggle" class="active-toggle">Auto-Kissen-Drift: AN</button>
 <button type="button" id="btnCenterHeadSecondary" class="warn-toggle">Nullpunkt jetzt setzen</button>
@@ -380,22 +384,24 @@ display: flex; align-items: center; justify-content: center; will-change: left, 
 </div>
 <div style="margin-top:8px;">
 <div style="font-size:0.74rem; color:var(--text-secondary); margin-bottom:4px;">System- & MediaPipe-Protokoll:</div>
-<div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.4.4 bereit (Dwell AUS, Anti-Lock-Schutz aktiv).</div>
+<div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.4.5 bereit (Smartphone-optimiert, Auto-CPU-Fallback aktiv).</div>
 </div>
 </section>
 </aside>
 </main>
 
 <footer class="app-footer">
-<span>ICU-Speak Pro • Version <strong>v0.4.4</strong> • Stand: 2026-12-17</span>
-<span>Lokale Verarbeitung (kein Cloud-Versand) • Telemetrie live & Anti-Lock-Blinzelschutz aktiv.</span>
+<span>ICU-Speak Pro • Version <strong>v0.4.5</strong> • Stand: 2026-12-17</span>
+<span>Lokale Verarbeitung (kein Cloud-Versand) • Smartphone-Auflösung & Engine-Watchdog aktiv.</span>
 </footer>
 
 <script type="module">
 /* === 1. CONFIG & VERSION === */
+const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "") || window.innerWidth < 768;
+
 const APP_META = {
 name: "ICU-Speak Pro",
-version: "0.4.4",
+version: "0.4.5",
 stage: "Release",
 date: "2026-12-17",
 defaultBlinkWindowMs: 1100,
@@ -404,7 +410,9 @@ blinkOnsetThreshold: 0.32,
 blinkPostHoldMs: 140,
 maxBlinkHoldMs: 600,
 irisStartIndex: 468,
-irisEndIndex: 477
+irisEndIndex: 477,
+slowFrameThresholdMs: 450,
+slowFrameLimit: 5
 };
 
 const STORAGE_KEY_BLINK_WINDOW = "icu_speak_blink_window_ms";
@@ -530,8 +538,9 @@ items: [
 /* === 2. STATE === */
 const state = {
 stream: null, running: false, dryRun: true,
-faceLandmarker: null, mpReady: false, mpDelegate: "GPU", lastVideoTime: -1,
-showFullMesh: true, poseMode: "rigidSkull", autoDriftComp: true,
+faceLandmarker: null, mpReady: false, mpDelegate: isMobileDevice ? "CPU" : "GPU", mpSwitching: false,
+lastVideoTime: -1, slowFramesStreak: 0, autoSwitchedToCpu: false,
+showFullMesh: !isMobileDevice, poseMode: "rigidSkull", autoDriftComp: true,
 zoomLevel: 1.0, viewCrop: { x: 0, y: 0, w: 1, h: 1 },
 gazeX: window.innerWidth / 2, gazeY: window.innerHeight / 2,
 hasNeutralPose: false,
@@ -605,6 +614,22 @@ const time = new Date().toLocaleTimeString("de-DE", { hour12: false });
 eventLog.innerHTML = `[${time}] ${msg}<br>` + eventLog.innerHTML;
 }
 
+function syncDelegateButton() {
+const btn = document.getElementById("btnDelegateToggle");
+if (btn) {
+btn.textContent = `Engine: ${state.mpDelegate}`;
+btn.classList.toggle("active-toggle", state.mpDelegate === "CPU");
+}
+}
+
+function syncMeshButton() {
+const btn = document.getElementById("btnToggleMesh");
+if (btn) {
+btn.textContent = state.showFullMesh ? "478-Mesh Overlay: AN" : "478-Mesh Overlay: AUS";
+btn.classList.toggle("active-toggle", state.showFullMesh);
+}
+}
+
 const BlinkUI = {
 hud: document.getElementById("blinkHud"), dot1: document.getElementById("blinkDot1"), dot2: document.getElementById("blinkDot2"),
 timerFill: document.getElementById("blinkTimerFill"), text: document.getElementById("blinkHudText"), activeTile: null, timerId: null,
@@ -647,7 +672,16 @@ if (this.activeTile) { this.activeTile.classList.remove("blink-step-1", "blink-c
 /* === 3. TRACKING / INPUT ENGINE === */
 function isIrisLandmarkIndex(i) { return i >= APP_META.irisStartIndex && i <= APP_META.irisEndIndex; }
 
-async function initMediaPipeFaceLandmarker() {
+async function initMediaPipeFaceLandmarker(forcedDelegate = null) {
+if (state.mpSwitching) return;
+state.mpSwitching = true;
+const preferredDelegate = forcedDelegate || state.mpDelegate;
+if (state.faceLandmarker && typeof state.faceLandmarker.close === "function") {
+try { state.faceLandmarker.close(); } catch {}
+state.faceLandmarker = null;
+state.mpReady = false;
+}
+
 const candidateBundles = [
 { label: "Lokal (Offline-Bundle)", jsUrl: "./mediapipe/vision_bundle.mjs", wasmPath: "./mediapipe/wasm", modelPath: "./models/face_landmarker.task" },
 { label: "CDN / Browser-Cache (v0.10.32)", jsUrl: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/vision_bundle.mjs", wasmPath: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm", modelPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task" }
@@ -657,29 +691,35 @@ try {
 const visionMod = await import(bundle.jsUrl);
 const { FaceLandmarker, FilesetResolver } = visionMod;
 const filesetResolver = await FilesetResolver.forVisionTasks(bundle.wasmPath);
-let delegateUsed = "GPU";
+let delegateUsed = preferredDelegate;
 try {
 state.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
-baseOptions: { modelAssetPath: bundle.modelPath, delegate: "GPU" },
-outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true,
+baseOptions: { modelAssetPath: bundle.modelPath, delegate: delegateUsed },
+outputFaceBlendshapes: true,
+outputFacialTransformationMatrixes: false,
 runningMode: "VIDEO", numFaces: 1,
 minFaceDetectionConfidence: 0.45, minFacePresenceConfidence: 0.45, minTrackingConfidence: 0.45
 });
 } catch {
-delegateUsed = "CPU";
+delegateUsed = delegateUsed === "GPU" ? "CPU" : "GPU";
 state.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
-baseOptions: { modelAssetPath: bundle.modelPath, delegate: "CPU" },
-outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true, runningMode: "VIDEO", numFaces: 1
+baseOptions: { modelAssetPath: bundle.modelPath, delegate: delegateUsed },
+outputFaceBlendshapes: true,
+outputFacialTransformationMatrixes: false,
+runningMode: "VIDEO", numFaces: 1
 });
 }
-state.mpReady = true; state.mpDelegate = delegateUsed;
-camStatusText.textContent = "Bereit – Bitte „Kamera starten“ klicken";
-logEvent(`MediaPipe geladen (${bundle.label} [${delegateUsed}]). Dwell AUS, Anti-Lock aktiv.`);
+state.mpReady = true; state.mpDelegate = delegateUsed; state.slowFramesStreak = 0;
+syncDelegateButton();
+camStatusText.textContent = state.running ? `Aktiv (${delegateUsed})` : "Bereit – Bitte „Kamera starten“ klicken";
+logEvent(`MediaPipe geladen (${bundle.label} [${delegateUsed}]). 3D-Matrix deaktiviert.`);
+state.mpSwitching = false;
 return;
 } catch {
 logEvent(`Hinweis (${bundle.label}): nicht erreichbar.`);
 }
 }
+state.mpSwitching = false;
 camDot.className = "dot error";
 camStatusText.textContent = "MediaPipe-Modell fehlt – bitte Offline-Dateien oder Internet prüfen.";
 }
@@ -711,12 +751,15 @@ return sorted;
 }
 
 async function acquireStreamWithFallback(targetId) {
+const idealW = isMobileDevice ? 480 : 640;
+const idealH = isMobileDevice ? 360 : 480;
 const attempts = [];
 if (targetId) {
-attempts.push({ video: { deviceId: { exact: targetId }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-attempts.push({ video: { deviceId: { ideal: targetId } }, audio: false });
+attempts.push({ video: { deviceId: { exact: targetId }, width: { ideal: idealW }, height: { ideal: idealH }, frameRate: { ideal: 24, max: 30 } }, audio: false });
+attempts.push({ video: { deviceId: { ideal: targetId }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
 }
-attempts.push({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+attempts.push({ video: { facingMode: "user", width: { ideal: idealW }, height: { ideal: idealH }, frameRate: { ideal: 24, max: 30 } }, audio: false });
+attempts.push({ video: { facingMode: "user" }, audio: false });
 attempts.push({ video: true, audio: false });
 let lastErr = null;
 for (const c of attempts) {
@@ -736,13 +779,14 @@ state.stream = await acquireStreamWithFallback(targetId);
 video.srcObject = state.stream;
 await video.play();
 state.running = true; state.hasNeutralPose = false; state.lastVideoTime = -1;
-state.blinkCursorHoldUntil = 0; state.blinkHoldStartTime = 0;
+state.blinkCursorHoldUntil = 0; state.blinkHoldStartTime = 0; state.slowFramesStreak = 0;
 filterX.reset(); filterY.reset();
 camDot.className = "dot live";
 const activeTrack = state.stream.getVideoTracks()[0];
-camStatusText.textContent = `Aktiv: ${activeTrack.label || "Front-Kamera"}`;
+const resInfo = (video.videoWidth && video.videoHeight) ? ` ${video.videoWidth}×${video.videoHeight}` : "";
+camStatusText.textContent = `Aktiv (${state.mpDelegate}): ${activeTrack.label || "Front-Kamera"}${resInfo}`;
 videoOverlayHint.style.display = "none";
-logEvent("Kamera aktiv. Telemetrie live & Anti-Lock-Blinzelschutz aktiv.");
+logEvent(`Kamera aktiv (${state.mpDelegate}${resInfo}). Smartphone-Optimierung aktiv.`);
 requestAnimationFrame(processFrame);
 } catch (err) {
 camDot.className = "dot error";
@@ -876,7 +920,6 @@ rawDy = deltaPitch * 1.20 + shiftDy * 0.45;
 const normDx = applySoftDeadzone(rawDx, state.poseDeadzone);
 const normDy = applySoftDeadzone(rawDy, state.poseDeadzone);
 
-// Telemetrie IMMER vor einem möglichen Blinzel-Halt aktualisieren
 document.getElementById("teleMimikStatus").textContent = `${Math.round(maxMimik * 100)}% • IGNORIERT`;
 document.getElementById("teleEulerAngles").textContent =
 `${deltaYaw >= 0 ? "+" : ""}${deltaYaw.toFixed(1)}° / ${deltaPitch >= 0 ? "+" : ""}${deltaPitch.toFixed(1)}° / ${state.currentRollDeg.toFixed(1)}°`;
@@ -1063,17 +1106,33 @@ gazeProgressCircle.style.strokeDashoffset = 138;
 let fpsFrames = 0, fpsLastTime = performance.now();
 function processFrame(now) {
 if (!state.running) return;
-if (state.mpReady && state.faceLandmarker && video.readyState >= 2) {
+if (state.mpReady && state.faceLandmarker && !state.mpSwitching && video.readyState >= 2) {
 if (video.currentTime !== state.lastVideoTime) {
 state.lastVideoTime = video.currentTime;
+const tStart = performance.now();
+try {
 const results = state.faceLandmarker.detectForVideo(video, now);
+const detectMs = performance.now() - tStart;
+if (detectMs > APP_META.slowFrameThresholdMs && state.mpDelegate === "GPU" && !state.autoSwitchedToCpu) {
+state.slowFramesStreak++;
+if (state.slowFramesStreak >= APP_META.slowFrameLimit) {
+state.autoSwitchedToCpu = true;
+logEvent(`Watchdog: GPU sehr langsam (${Math.round(detectMs)} ms/Frame) – wechsle automatisch auf CPU.`);
+initMediaPipeFaceLandmarker("CPU");
+}
+} else {
+state.slowFramesStreak = 0;
+}
 processMediaPipeResults(results, now);
+} catch (err) {
+logEvent(`Tracking-Fehler abgefangen: ${err.message || err}`);
+}
 }
 }
 updateViewCrop(); renderDebugCanvas(); updateCursorAndDwell(now);
 fpsFrames++;
 if (now - fpsLastTime >= 1000) {
-document.getElementById("fpsCounter").textContent = `${fpsFrames} FPS`;
+document.getElementById("fpsCounter").textContent = `${fpsFrames} FPS (${state.mpDelegate})`;
 fpsFrames = 0; fpsLastTime = now;
 }
 requestAnimationFrame(processFrame);
@@ -1110,6 +1169,12 @@ logEvent("Sitzung zurückgesetzt, Dwell auf AUS und Nullpunkt neu zentriert.");
 // Event-Listener
 document.getElementById("btnStartCamera").addEventListener("click", () => startCamera(cameraSelect.value || null));
 cameraSelect.addEventListener("change", () => { if (state.running && cameraSelect.value) startCamera(cameraSelect.value); });
+document.getElementById("btnDelegateToggle").addEventListener("click", async () => {
+const nextDelegate = state.mpDelegate === "GPU" ? "CPU" : "GPU";
+state.autoSwitchedToCpu = (nextDelegate === "CPU");
+logEvent(`Manueller Engine-Wechsel auf ${nextDelegate}...`);
+await initMediaPipeFaceLandmarker(nextDelegate);
+});
 document.getElementById("btnCenterHead").addEventListener("click", () => { captureNeutralZeroPoint(); logEvent("Nullpunkt zentriert."); });
 document.getElementById("btnCenterHeadSecondary").addEventListener("click", () => { captureNeutralZeroPoint(); logEvent("Nullpunkt zentriert."); });
 document.getElementById("btnResetSession").addEventListener("click", resetSessionState);
@@ -1147,10 +1212,9 @@ e.target.textContent = state.dryRun ? "Test-Modus: AN" : "Test-Modus: AUS (TTS)"
 e.target.classList.toggle("active-toggle", state.dryRun);
 document.getElementById("modeBadge").textContent = state.dryRun ? "Dry-Run: Nur visuelles Feedback" : "Live-Modus: Sprachausgabe aktiv";
 });
-document.getElementById("btnToggleMesh").addEventListener("click", (e) => {
+document.getElementById("btnToggleMesh").addEventListener("click", () => {
 state.showFullMesh = !state.showFullMesh;
-e.target.textContent = state.showFullMesh ? "478-Mesh Overlay: AN" : "478-Mesh Overlay: AUS";
-e.target.classList.toggle("active-toggle", state.showFullMesh);
+syncMeshButton();
 });
 document.getElementById("btnPoseMixMode").addEventListener("click", (e) => {
 state.poseMode = state.poseMode === "rigidSkull" ? "anglesOnly" : "rigidSkull";
@@ -1206,6 +1270,8 @@ blinkWindowVal.textContent = `${state.blinkWindowMs} ms`;
 localStorage.setItem(STORAGE_KEY_BLINK_WINDOW, String(state.blinkWindowMs));
 });
 
+syncDelegateButton();
+syncMeshButton();
 renderMenu("main");
 populateCameraList();
 initMediaPipeFaceLandmarker();
