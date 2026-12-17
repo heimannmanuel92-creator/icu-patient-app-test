@@ -2,20 +2,20 @@
 <html lang="de">
 <head>
 <!--
-ICU-Speak Pro – v0.4.5 (Basis: v0.4.4 / ICU-App_v0.4.4_2026-12-17.html)
+ICU-Speak Pro – v0.4.6 (Basis: v0.4.5 / ICU-App_v0.4.5_2026-12-17.html)
 Stand: 2026-12-17
 Modus: Patienten-Kommunikation (Offline-First / MediaPipe 478 3D-Landmarks + Rigider Schädel-Kern)
 Letzte Änderung:
-- Smartphone-Performance-Fixes gegen 1-FPS-/Freeze-Verhalten:
-  - Smartphone-optimierte Kamera-Auflösung (640x480 / 480x360 statt 1280x720 HD).
-  - Ungenutzte 3D-Transformationsmatrix in MediaPipe deaktiviert (outputFacialTransformationMatrixes: false).
-  - Manueller GPU/CPU-Umschalter im Header sowie automatischer Watchdog-Fallback auf CPU bei extrem langsamen Frames (> 450 ms über 5 Frames).
-  - Try/Catch-Schutz in der Frame-Schleife (Vorschau friert bei Erkennungs-Stockern nicht ein).
-  - 478-Mesh-Overlay auf Mobilgeräten standardmäßig AUS (nur 6 Ankerpunkte), um Canvas-Last zu senken.
+- Cursor-Ruhigkeit & Smartphone-Performance optimiert (bei exakt gleicher Steuer- und Blink-Logik):
+  - Bei aktivem Blinzel-Halt (isBlinkPhase) wird der OneEuroFilter nicht mehr mit dem eingefrorenen state.gazeX/gazeY „gefüttert“ (verhindert Filter-Verzerrung und Nach-Ruckler beim Loslassen des Blinzel-Halts).
+  - Cursor-Position wird per CSS transform: translate3d(...) GPU-beschleunigt statt über Layout-Reflows (left/top) bewegt.
+  - getBoundingClientRect() für Hit-Testing nur noch bei Cursor-Bewegung oder Menüwechsel statt in jedem Frame neu abgefragt.
+  - Debug-Canvas wird im Patienten-Ansichtsmodus komplett übersprungen.
+- Neuer Toggle-Button „Patienten-Ansicht“ im Header: blendet 3×3-Testfeld, Debug-Panel, Telemetrie, Regler, Protokoll und Statuszeile aus, sodass nur Kacheln + obere Basis-Buttons (Kamera starten, Nullpunkt zentrieren, Patienten-Ansicht, Sitzung zurücksetzen) sichtbar sind.
 -->
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>ICU-Speak Pro v0.4.5 – MediaPipe Face Landmarker</title>
+<title>ICU-Speak Pro v0.4.6 – MediaPipe Face Landmarker</title>
 <style>
 :root {
 --bg-primary: #0B0F17;
@@ -213,15 +213,33 @@ padding: 8px 16px; font-size: 0.75rem; color: var(--text-secondary); display: fl
 }
 
 #gazeCursor {
-position: fixed; top: 50%; left: 50%; width: 44px; height: 44px; margin-left: -22px; margin-top: -22px;
+position: fixed; top: 0; left: 0; width: 44px; height: 44px; margin-left: -22px; margin-top: -22px;
 border-radius: 50%; border: 3px solid var(--accent-gaze); background: rgba(250, 204, 21, 0.15);
 box-shadow: 0 0 18px var(--accent-gaze-glow); pointer-events: none; z-index: 9999;
-display: flex; align-items: center; justify-content: center; will-change: left, top; transition: border-color 0.1s ease;
+display: flex; align-items: center; justify-content: center;
+transform: translate3d(50vw, 50vh, 0); will-change: transform; transition: border-color 0.1s ease;
 }
 #gazeCursor.is-blinking { border-color: var(--accent-info); background: rgba(56, 189, 248, 0.18); }
 #gazeCursor::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-gaze); }
 #gazeProgressRing { position: absolute; inset: -5px; width: 48px; height: 48px; transform: rotate(-90deg); }
 #gazeProgressCircle { fill: none; stroke: var(--accent-ok); stroke-width: 4; stroke-dasharray: 138; stroke-dashoffset: 138; stroke-linecap: round; }
+
+/* === PATIENTEN-ANSICHT (TEST- & DEBUG-ELEMENTE AUSGEBLENDET) === */
+body.patient-clean-mode .status-bar,
+body.patient-clean-mode #testMatrixSection,
+body.patient-clean-mode #debugPanel,
+body.patient-clean-mode #modeBadge,
+body.patient-clean-mode .app-footer,
+body.patient-clean-mode .dev-only-control {
+display: none !important;
+}
+body.patient-clean-mode main {
+grid-template-columns: 1fr;
+max-width: 1280px;
+}
+body.patient-clean-mode .comm-tile {
+min-height: 156px;
+}
 </style>
 </head>
 <body>
@@ -243,18 +261,19 @@ display: flex; align-items: center; justify-content: center; will-change: left, 
 
 <header>
 <div class="brand">
-<span class="brand-badge">v0.4.5</span>
+<span class="brand-badge dev-only-control">v0.4.6</span>
 <h1>ICU-Speak Pro – Patienten-Kommunikation</h1>
 </div>
 <div class="controls-group">
-<select id="cameraSelect" title="Kamera auswählen"><option value="">Kameras werden gesucht...</option></select>
+<select id="cameraSelect" class="dev-only-control" title="Kamera auswählen"><option value="">Kameras werden gesucht...</option></select>
 <button type="button" class="primary" id="btnStartCamera">Kamera starten</button>
-<button type="button" id="btnDelegateToggle" title="Zwischen GPU und CPU umschalten (Hilft bei 1-FPS-Hängern auf Smartphones)">Engine: GPU</button>
+<button type="button" class="dev-only-control" id="btnDelegateToggle" title="Zwischen GPU und CPU umschalten (Hilft bei 1-FPS-Hängern auf Smartphones)">Engine: GPU</button>
 <button type="button" id="btnCenterHead">Nullpunkt zentrieren</button>
-<button type="button" id="btnMicroPreset" class="active-toggle">Mikro-Modus: AN</button>
-<button type="button" id="btnBlinkToggle" class="active-toggle">2×-Blinzeln: AN</button>
-<button type="button" id="btnDwellToggle" title="Dwell-Auswahl per Verweildauer ein-/ausschalten">Dwell-Klick: AUS</button>
-<button type="button" id="btnDryRunToggle" class="active-toggle">Test-Modus: AN</button>
+<button type="button" class="dev-only-control active-toggle" id="btnMicroPreset">Mikro-Modus: AN</button>
+<button type="button" class="dev-only-control active-toggle" id="btnBlinkToggle">2×-Blinzeln: AN</button>
+<button type="button" class="dev-only-control" id="btnDwellToggle" title="Dwell-Auswahl per Verweildauer ein-/ausschalten">Dwell-Klick: AUS</button>
+<button type="button" class="dev-only-control active-toggle" id="btnDryRunToggle">Test-Modus: AN</button>
+<button type="button" id="btnPatientViewToggle" title="Blendet Testfeld, Debug-Ansicht und Zusatzregler aus">Patienten-Ansicht: AUS</button>
 <button type="button" id="btnResetSession" class="danger-btn" title="Löscht Sitzungsdaten für Schicht-/Patientenwechsel">Sitzung zurücksetzen</button>
 </div>
 </header>
@@ -264,7 +283,7 @@ display: flex; align-items: center; justify-content: center; will-change: left, 
 <span class="dot" id="camDot"></span>
 <span id="camStatusText">Bereit – Lade MediaPipe Vision Engine...</span>
 </div>
-<div id="engineStatusSummary">Smartphone-Performance-Modus • Auto-CPU-Fallback aktiv • Rigider Schädel-Kern</div>
+<div id="engineStatusSummary">Flüssiger Cursor-Pfad • Auto-CPU-Fallback aktiv • Rigider Schädel-Kern</div>
 </div>
 
 <main>
@@ -285,7 +304,7 @@ display: flex; align-items: center; justify-content: center; will-change: left, 
 </div>
 </section>
 
-<section class="section-card">
+<section class="section-card" id="testMatrixSection">
 <div class="section-header">
 <h2>3×3 Kopf-Neigungs-Testfeld (Präzisions-Check)</h2>
 <span style="font-size:0.8rem; color:var(--text-secondary);" id="selectionHintText">Auswahl per 2×-Blinzeln (Dwell: AUS)</span>
@@ -304,7 +323,7 @@ display: flex; align-items: center; justify-content: center; will-change: left, 
 </section>
 </div>
 
-<aside class="debug-panel">
+<aside class="debug-panel" id="debugPanel">
 <section class="section-card">
 <div class="section-header">
 <h2>MediaPipe 478-Mesh & Rigider Schädel-Kern</h2>
@@ -384,15 +403,15 @@ display: flex; align-items: center; justify-content: center; will-change: left, 
 </div>
 <div style="margin-top:8px;">
 <div style="font-size:0.74rem; color:var(--text-secondary); margin-bottom:4px;">System- & MediaPipe-Protokoll:</div>
-<div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.4.5 bereit (Smartphone-optimiert, Auto-CPU-Fallback aktiv).</div>
+<div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.4.6 bereit (Cursor-Pfad & Blink-Hold optimiert, Patienten-Ansicht umschaltbar).</div>
 </div>
 </section>
 </aside>
 </main>
 
 <footer class="app-footer">
-<span>ICU-Speak Pro • Version <strong>v0.4.5</strong> • Stand: 2026-12-17</span>
-<span>Lokale Verarbeitung (kein Cloud-Versand) • Smartphone-Auflösung & Engine-Watchdog aktiv.</span>
+<span>ICU-Speak Pro • Version <strong>v0.4.6</strong> • Stand: 2026-12-17</span>
+<span>Lokale Verarbeitung (kein Cloud-Versand) • GPU-Transform-Cursor & Patienten-Ansicht aktiv.</span>
 </footer>
 
 <script type="module">
@@ -401,7 +420,7 @@ const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "
 
 const APP_META = {
 name: "ICU-Speak Pro",
-version: "0.4.5",
+version: "0.4.6",
 stage: "Release",
 date: "2026-12-17",
 defaultBlinkWindowMs: 1100,
@@ -537,12 +556,13 @@ items: [
 
 /* === 2. STATE === */
 const state = {
-stream: null, running: false, dryRun: true,
+stream: null, running: false, dryRun: true, patientCleanMode: false,
 faceLandmarker: null, mpReady: false, mpDelegate: isMobileDevice ? "CPU" : "GPU", mpSwitching: false,
 lastVideoTime: -1, slowFramesStreak: 0, autoSwitchedToCpu: false,
 showFullMesh: !isMobileDevice, poseMode: "rigidSkull", autoDriftComp: true,
 zoomLevel: 1.0, viewCrop: { x: 0, y: 0, w: 1, h: 1 },
 gazeX: window.innerWidth / 2, gazeY: window.innerHeight / 2,
+lastRenderedGazeX: -1, lastRenderedGazeY: -1, cachedRects: [], rectsDirty: true,
 hasNeutralPose: false,
 neutralYawDeg: 0, neutralPitchDeg: 0, neutralShiftX: 0, neutralShiftY: 0,
 currentYawDeg: 0, currentPitchDeg: 0, currentRollDeg: 0, currentShiftX: 0, currentShiftY: 0,
@@ -628,6 +648,16 @@ if (btn) {
 btn.textContent = state.showFullMesh ? "478-Mesh Overlay: AN" : "478-Mesh Overlay: AUS";
 btn.classList.toggle("active-toggle", state.showFullMesh);
 }
+}
+
+function syncPatientViewButton() {
+document.body.classList.toggle("patient-clean-mode", state.patientCleanMode);
+const btn = document.getElementById("btnPatientViewToggle");
+if (btn) {
+btn.textContent = state.patientCleanMode ? "Patienten-Ansicht: AN" : "Patienten-Ansicht: AUS";
+btn.classList.toggle("active-toggle", state.patientCleanMode);
+}
+state.rectsDirty = true;
 }
 
 const BlinkUI = {
@@ -779,14 +809,14 @@ state.stream = await acquireStreamWithFallback(targetId);
 video.srcObject = state.stream;
 await video.play();
 state.running = true; state.hasNeutralPose = false; state.lastVideoTime = -1;
-state.blinkCursorHoldUntil = 0; state.blinkHoldStartTime = 0; state.slowFramesStreak = 0;
+state.blinkCursorHoldUntil = 0; state.blinkHoldStartTime = 0; state.slowFramesStreak = 0; state.rectsDirty = true;
 filterX.reset(); filterY.reset();
 camDot.className = "dot live";
 const activeTrack = state.stream.getVideoTracks()[0];
 const resInfo = (video.videoWidth && video.videoHeight) ? ` ${video.videoWidth}×${video.videoHeight}` : "";
 camStatusText.textContent = `Aktiv (${state.mpDelegate}): ${activeTrack.label || "Front-Kamera"}${resInfo}`;
 videoOverlayHint.style.display = "none";
-logEvent(`Kamera aktiv (${state.mpDelegate}${resInfo}). Smartphone-Optimierung aktiv.`);
+logEvent(`Kamera aktiv (${state.mpDelegate}${resInfo}). Cursor-Glättung & Watchdog aktiv.`);
 requestAnimationFrame(processFrame);
 } catch (err) {
 camDot.className = "dot error";
@@ -858,6 +888,7 @@ state.lostFramesCount = 0; state.faceDetected = true;
 const lm = results.faceLandmarks[0];
 state.allLandmarksNorm = lm;
 
+if (!state.patientCleanMode) {
 let minX = 1, minY = 1, maxX = 0, maxY = 0;
 for (let i = 0; i < lm.length; i++) {
 if (isIrisLandmarkIndex(i)) continue;
@@ -877,6 +908,7 @@ state.keyLandmarks = [
 { name: "Schläfe L", x: 1 - lm[234].x, y: lm[234].y, color: "#FB923C" },
 { name: "Schläfe R", x: 1 - lm[454].x, y: lm[454].y, color: "#FB923C" }
 ];
+}
 
 const skullPose = estimateRigidSkullPose(lm);
 state.currentYawDeg = -skullPose.yawDeg;
@@ -893,7 +925,7 @@ const name = cats[i].categoryName;
 const score = cats[i].score;
 if (name === "eyeBlinkLeft") blinkL = score;
 else if (name === "eyeBlinkRight") blinkR = score;
-else if (MIMIK_BLENDSHAPES.includes(name) && score > maxMimik) maxMimik = score;
+else if (!state.patientCleanMode && MIMIK_BLENDSHAPES.includes(name) && score > maxMimik) maxMimik = score;
 }
 }
 state.blinkLeft = blinkL; state.blinkRight = blinkR; state.mimikScore = maxMimik;
@@ -920,11 +952,13 @@ rawDy = deltaPitch * 1.20 + shiftDy * 0.45;
 const normDx = applySoftDeadzone(rawDx, state.poseDeadzone);
 const normDy = applySoftDeadzone(rawDy, state.poseDeadzone);
 
+if (!state.patientCleanMode) {
 document.getElementById("teleMimikStatus").textContent = `${Math.round(maxMimik * 100)}% • IGNORIERT`;
 document.getElementById("teleEulerAngles").textContent =
 `${deltaYaw >= 0 ? "+" : ""}${deltaYaw.toFixed(1)}° / ${deltaPitch >= 0 ? "+" : ""}${deltaPitch.toFixed(1)}° / ${state.currentRollDeg.toFixed(1)}°`;
 document.getElementById("teleHeadDelta").textContent =
 `${normDx >= 0 ? "+" : ""}${normDx.toFixed(1)} px, ${normDy >= 0 ? "+" : ""}${normDy.toFixed(1)} px`;
+}
 
 const maxBlink = Math.max(blinkL, blinkR);
 const isBlinkingNow = maxBlink > APP_META.blinkActiveThreshold;
@@ -944,15 +978,17 @@ gazeCursor.classList.toggle("is-blinking", isBlinkPhase);
 processDoubleBlink(blinkL, blinkR, now);
 
 if (isBlinkPhase) {
-filterX.filter(state.gazeX, now);
-filterY.filter(state.gazeY, now);
+if (!state.patientCleanMode) {
 document.getElementById("teleBlendshapes").textContent =
 `${Math.round(blinkL * 100)}% / ${Math.round(blinkR * 100)}% • ${state.blinkCount}/2 [BLINZEL-HALT]`;
+}
 return;
 }
 
+if (!state.patientCleanMode) {
 document.getElementById("teleBlendshapes").textContent =
 `${Math.round(blinkL * 100)}% / ${Math.round(blinkR * 100)}% • ${state.blinkCount}/2 Blinzler${holdExceededMax ? " [FREI]" : ""}`;
+}
 
 if (state.autoDriftComp && Math.abs(deltaYaw) < 2.2 && Math.abs(deltaPitch) < 1.8) {
 const driftAlpha = 0.004;
@@ -999,6 +1035,12 @@ return { cx: ((nx - x) / w) * canvas.width, cy: ((ny - y) / h) * canvas.height }
 }
 
 /* === 4. UI RENDER & NAVIGATION === */
+function refreshTargetRects() {
+const targets = Array.from(document.querySelectorAll(".gaze-target"));
+state.cachedRects = targets.map(el => ({ el, rect: el.getBoundingClientRect() }));
+state.rectsDirty = false;
+}
+
 function renderMenu(menuKey) {
 const menu = MENUS[menuKey] || MENUS.main;
 state.activeMenu = menuKey;
@@ -1018,11 +1060,13 @@ return `<div class="${cls}" data-label="${item.label}" data-speak="${item.speak 
 grid.querySelectorAll(".comm-tile").forEach(el => {
 el.addEventListener("click", () => triggerTarget(el, performance.now(), "Touch/Klick"));
 });
-state.hoveredEl = null; state.hoverStart = null; state.blinkCount = 0; BlinkUI.reset();
+state.hoveredEl = null; state.hoverStart = null; state.blinkCount = 0; state.rectsDirty = true; BlinkUI.reset();
 gazeProgressCircle.style.strokeDashoffset = 138;
+requestAnimationFrame(() => refreshTargetRects());
 }
 
 function renderDebugCanvas() {
+if (state.patientCleanMode) return;
 ctx.clearRect(0, 0, canvas.width, canvas.height);
 if (video.readyState >= 2) {
 const vw = video.videoWidth || 640, vh = video.videoHeight || 480;
@@ -1074,20 +1118,30 @@ if (submenu) { renderMenu(submenu); logEvent(`Untermenü „${label}“ geöffne
 const banner = document.getElementById("selectedBanner");
 document.getElementById("selectedBannerText").textContent = `Gemeldet: ${label}`;
 banner.classList.add("visible");
+state.rectsDirty = true;
 speakGerman(speakText);
 logEvent(`AUSGELÖST (#${state.hitCounter} / ${source}): „${label}“`);
 state.hoverStart = now + 450; gazeProgressCircle.style.strokeDashoffset = 138;
 }
 
 function updateCursorAndDwell(now) {
-gazeCursor.style.left = `${state.gazeX}px`; gazeCursor.style.top = `${state.gazeY}px`;
-let hitTarget = null;
-document.querySelectorAll(".gaze-target").forEach(el => {
-const rect = el.getBoundingClientRect();
-if (rect.width > 0 && rect.height > 0 && state.gazeX >= rect.left && state.gazeX <= rect.right && state.gazeY >= rect.top && state.gazeY <= rect.bottom) {
-hitTarget = el;
+const moved = Math.abs(state.gazeX - state.lastRenderedGazeX) >= 0.4 || Math.abs(state.gazeY - state.lastRenderedGazeY) >= 0.4;
+if (moved) {
+gazeCursor.style.transform = `translate3d(${state.gazeX.toFixed(1)}px, ${state.gazeY.toFixed(1)}px, 0)`;
+state.lastRenderedGazeX = state.gazeX;
+state.lastRenderedGazeY = state.gazeY;
 }
-});
+if (state.rectsDirty) refreshTargetRects();
+
+let hitTarget = null;
+for (let i = 0; i < state.cachedRects.length; i++) {
+const item = state.cachedRects[i];
+const r = item.rect;
+if (r.width > 0 && r.height > 0 && state.gazeX >= r.left && state.gazeX <= r.right && state.gazeY >= r.top && state.gazeY <= r.bottom) {
+hitTarget = item.el;
+break;
+}
+}
 if (hitTarget !== state.hoveredEl) {
 if (state.hoveredEl) state.hoveredEl.classList.remove("gaze-hover");
 state.hoveredEl = hitTarget; state.hoverStart = (state.dwellEnabled && hitTarget) ? now : null;
@@ -1098,7 +1152,7 @@ if (!state.hoverStart) state.hoverStart = now;
 const progress = Math.min(1, (now - state.hoverStart) / state.dwellDuration);
 gazeProgressCircle.style.strokeDashoffset = 138 * (1 - progress);
 if (progress >= 1) triggerTarget(hitTarget, now, "Dwell");
-} else {
+} else if (!state.dwellEnabled) {
 gazeProgressCircle.style.strokeDashoffset = 138;
 }
 }
@@ -1129,10 +1183,16 @@ logEvent(`Tracking-Fehler abgefangen: ${err.message || err}`);
 }
 }
 }
-updateViewCrop(); renderDebugCanvas(); updateCursorAndDwell(now);
+if (!state.patientCleanMode) {
+updateViewCrop();
+renderDebugCanvas();
+}
+updateCursorAndDwell(now);
 fpsFrames++;
 if (now - fpsLastTime >= 1000) {
+if (!state.patientCleanMode) {
 document.getElementById("fpsCounter").textContent = `${fpsFrames} FPS (${state.mpDelegate})`;
+}
 fpsFrames = 0; fpsLastTime = now;
 }
 requestAnimationFrame(processFrame);
@@ -1162,9 +1222,12 @@ document.getElementById("sliderBlinkWindow").value = String(APP_META.defaultBlin
 document.getElementById("valBlinkWindow").textContent = `${APP_META.defaultBlinkWindowMs} ms`;
 BlinkUI.reset(); gazeProgressCircle.style.strokeDashoffset = 138;
 document.getElementById("selectedBanner").classList.remove("visible");
+state.rectsDirty = true;
 renderMenu("main"); captureNeutralZeroPoint();
 logEvent("Sitzung zurückgesetzt, Dwell auf AUS und Nullpunkt neu zentriert.");
 }
+
+window.addEventListener("resize", () => { state.rectsDirty = true; });
 
 // Event-Listener
 document.getElementById("btnStartCamera").addEventListener("click", () => startCamera(cameraSelect.value || null));
@@ -1177,9 +1240,17 @@ await initMediaPipeFaceLandmarker(nextDelegate);
 });
 document.getElementById("btnCenterHead").addEventListener("click", () => { captureNeutralZeroPoint(); logEvent("Nullpunkt zentriert."); });
 document.getElementById("btnCenterHeadSecondary").addEventListener("click", () => { captureNeutralZeroPoint(); logEvent("Nullpunkt zentriert."); });
+document.getElementById("btnPatientViewToggle").addEventListener("click", () => {
+state.patientCleanMode = !state.patientCleanMode;
+syncPatientViewButton();
+logEvent(`Patienten-Ansicht ${state.patientCleanMode ? "aktiviert (Test-/Debug-Elemente ausgeblendet)" : "deaktiviert"}.`);
+});
 document.getElementById("btnResetSession").addEventListener("click", resetSessionState);
 document.getElementById("btnQuickBackMain").addEventListener("click", () => renderMenu("main"));
-document.getElementById("btnClearBanner").addEventListener("click", () => document.getElementById("selectedBanner").classList.remove("visible"));
+document.getElementById("btnClearBanner").addEventListener("click", () => {
+document.getElementById("selectedBanner").classList.remove("visible");
+state.rectsDirty = true;
+});
 
 document.getElementById("btnMicroPreset").addEventListener("click", (e) => {
 state.microMode = !state.microMode;
@@ -1272,6 +1343,7 @@ localStorage.setItem(STORAGE_KEY_BLINK_WINDOW, String(state.blinkWindowMs));
 
 syncDelegateButton();
 syncMeshButton();
+syncPatientViewButton();
 renderMenu("main");
 populateCameraList();
 initMediaPipeFaceLandmarker();
