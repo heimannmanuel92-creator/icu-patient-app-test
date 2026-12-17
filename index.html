@@ -1,0 +1,1214 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<!--
+ICU-Speak Pro – v0.4.4 (Basis: v0.4.3 / ICU-App_v0.4.3_2026-12-17.html)
+Stand: 2026-12-17
+Modus: Patienten-Kommunikation (Offline-First / MediaPipe 478 3D-Landmarks + Rigider Schädel-Kern)
+Letzte Änderung:
+- Dauer-Freeze behoben: Telemetrie-Anzeigen (3D-Kopfwinkel & Kopf-Steuersignal) werden in jedem Frame unabhängig vom Blinzel-Status aktualisiert.
+- Blinzel-Vor-Schwelle (blinkOnsetThreshold) von 0.16 auf 0.32 angehoben, damit müde Augen, Reflexe oder leichtes Zusammenkneifen keinen Dauer-Freeze auslösen.
+- Anti-Lock-Schutz: Maximale ununterbrochene Blinzel-Sperrdauer (maxBlinkHoldMs = 600 ms), danach automatische Freigabe der Kopfsteuerung.
+-->
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ICU-Speak Pro v0.4.4 – MediaPipe Face Landmarker</title>
+<style>
+:root {
+--bg-primary: #0B0F17;
+--bg-surface: #141B29;
+--bg-surface-elevated: #1C2638;
+--text-primary: #F8FAFC;
+--text-secondary: #94A3B8;
+--accent-gaze: #FACC15;
+--accent-gaze-glow: rgba(250, 204, 21, 0.35);
+--accent-ok: #22C55E;
+--accent-warn: #F59E0B;
+--accent-danger: #EF4444;
+--accent-info: #38BDF8;
+--border-subtle: #27354F;
+--radius-lg: 16px;
+--radius-md: 12px;
+--font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+--font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+
+body {
+background-color: var(--bg-primary);
+color: var(--text-primary);
+font-family: var(--font-sans);
+min-height: 100vh;
+display: flex;
+flex-direction: column;
+overflow-x: hidden;
+}
+
+/* === BLINK FEEDBACK OVERLAY & TILE STATES === */
+.blink-hud {
+position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+display: inline-flex; align-items: center; gap: 12px;
+padding: 10px 18px; border-radius: 999px;
+background: rgba(15, 22, 35, 0.96); border: 2px solid var(--border-subtle);
+z-index: 900; opacity: 0; pointer-events: none;
+transition: opacity 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.blink-hud.is-visible { opacity: 1; }
+.blink-hud.state-one { border-color: var(--accent-gaze); box-shadow: 0 0 18px var(--accent-gaze-glow); }
+.blink-hud.state-confirmed { border-color: var(--accent-ok); background: rgba(20, 48, 34, 0.96); transform: translateX(-50%) scale(1.04); }
+.blink-dots { display: flex; gap: 8px; }
+.blink-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--text-secondary); background: transparent; transition: background 0.12s ease, border-color 0.12s ease, transform 0.12s ease; }
+.blink-dot.filled { background: var(--accent-gaze); border-color: var(--accent-gaze); transform: scale(1.12); }
+.blink-dot.confirmed { background: var(--accent-ok); border-color: var(--accent-ok); }
+.blink-timer-track { width: 90px; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+.blink-timer-fill { width: 100%; height: 100%; background: var(--accent-gaze); transform-origin: left center; transform: scaleX(0); }
+.blink-step-1 { outline: 4px solid var(--accent-gaze); box-shadow: 0 0 24px var(--accent-gaze-glow); }
+.blink-confirmed { outline: 5px solid var(--accent-ok); background: rgba(34, 197, 94, 0.25) !important; box-shadow: 0 0 28px rgba(34, 197, 94, 0.5); }
+
+header {
+background: var(--bg-surface); border-bottom: 1px solid var(--border-subtle);
+padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; z-index: 50;
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-badge {
+background: rgba(56, 189, 248, 0.15); color: var(--accent-info); border: 1px solid var(--accent-info);
+padding: 3px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.brand h1 { font-size: 1.05rem; font-weight: 700; }
+.controls-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+select, button {
+font-family: var(--font-sans); font-size: 0.84rem; border-radius: var(--radius-md);
+border: 1px solid var(--border-subtle); background: var(--bg-surface-elevated); color: var(--text-primary);
+padding: 7px 11px; min-height: 44px; cursor: pointer; transition: all 0.15s ease;
+}
+select:focus, button:focus { outline: 2px solid var(--accent-gaze); outline-offset: 2px; }
+button:hover { border-color: var(--accent-info); background: #243147; }
+button.primary { background: var(--accent-gaze); color: #0B0F17; font-weight: 700; border-color: var(--accent-gaze); }
+button.primary:hover { background: #FDE047; }
+button.active-toggle { border-color: var(--accent-ok); background: rgba(34, 197, 94, 0.16); color: #86EFAC; font-weight: 600; }
+button.warn-toggle { border-color: var(--accent-warn); background: rgba(245, 158, 11, 0.18); color: #FDE68A; font-weight: 700; }
+button.danger-btn { border-color: rgba(239, 68, 68, 0.6); background: rgba(239, 68, 68, 0.14); color: #FCA5A5; font-weight: 600; }
+
+.status-bar {
+background: #0F1623; border-bottom: 1px solid var(--border-subtle);
+padding: 6px 16px; font-size: 0.8rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; color: var(--text-secondary);
+}
+.status-indicator { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text-primary); }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent-warn); display: inline-block; }
+.dot.live { background: var(--accent-ok); box-shadow: 0 0 8px var(--accent-ok); }
+.dot.error { background: var(--accent-danger); box-shadow: 0 0 8px var(--accent-danger); }
+
+main {
+flex: 1; display: grid; grid-template-columns: 1fr 440px; gap: 16px;
+padding: 14px 16px; max-width: 1700px; width: 100%; margin: 0 auto;
+}
+@media (max-width: 1100px) { main { grid-template-columns: 1fr; padding: 10px; gap: 12px; } }
+
+.workspace-left { display: flex; flex-direction: column; gap: 14px; }
+.section-card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 14px; }
+.section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; flex-wrap: wrap; }
+.section-header h2 { font-size: 0.98rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px; }
+.pill-dryrun { background: rgba(56, 189, 248, 0.15); color: var(--accent-info); border: 1px solid rgba(56, 189, 248, 0.4); padding: 3px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; }
+
+.submenu-bar {
+display: none; align-items: center; justify-content: space-between; gap: 10px;
+background: rgba(56, 189, 248, 0.10); border: 1px solid rgba(56, 189, 248, 0.4);
+border-radius: var(--radius-md); padding: 8px 12px; margin-bottom: 10px;
+}
+.submenu-bar.open { display: flex; }
+.submenu-title { font-size: 1rem; font-weight: 700; color: #E2E8F0; }
+
+.patient-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 680px) { .patient-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; } }
+
+.comm-tile {
+background: var(--bg-surface-elevated); border: 3px solid var(--border-subtle); border-radius: var(--radius-lg);
+padding: 18px 12px; min-height: 132px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+gap: 10px; text-align: center; position: relative; cursor: pointer;
+transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+@media (max-width: 680px) { .comm-tile { min-height: 122px; padding: 14px 8px; } }
+.comm-tile svg { width: 44px; height: 44px; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.comm-tile .label { font-size: 1.15rem; font-weight: 700; line-height: 1.2; color: var(--text-primary); }
+
+.comm-tile.tone-danger { border-color: rgba(239, 68, 68, 0.55); background: rgba(239, 68, 68, 0.08); }
+.comm-tile.tone-danger svg { stroke: #EF4444; }
+.comm-tile.tone-warn { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.08); }
+.comm-tile.tone-warn svg { stroke: #F59E0B; }
+.comm-tile.tone-info { border-color: rgba(56, 189, 248, 0.55); background: rgba(56, 189, 248, 0.08); }
+.comm-tile.tone-info svg { stroke: #38BDF8; }
+.comm-tile.tone-ok { border-color: rgba(34, 197, 94, 0.55); background: rgba(34, 197, 94, 0.08); }
+.comm-tile.tone-ok svg { stroke: #22C55E; }
+.comm-tile.tone-neutral { border-color: rgba(148, 163, 184, 0.45); background: rgba(148, 163, 184, 0.06); }
+.comm-tile.tone-neutral svg { stroke: #E2E8F0; }
+
+.comm-tile.back-tile { border-color: rgba(56, 189, 248, 0.65); background: rgba(56, 189, 248, 0.14); }
+.comm-tile.back-tile svg { stroke: #7DD3FC; }
+.comm-tile.back-tile .label { color: #7DD3FC; }
+
+.tile-badge-sub {
+position: absolute; top: 8px; right: 9px; font-size: 0.68rem; font-weight: 700;
+padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.09); color: var(--text-secondary);
+border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.comm-tile.gaze-hover { border-color: var(--accent-gaze) !important; background: #232F46 !important; box-shadow: 0 0 0 4px var(--accent-gaze-glow); transform: scale(1.02); }
+.comm-tile.gaze-triggered { border-color: var(--accent-ok) !important; background: rgba(34, 197, 94, 0.25) !important; }
+
+.selected-banner {
+display: none; margin-top: 12px; padding: 10px 14px; border-radius: var(--radius-md);
+background: rgba(34, 197, 94, 0.14); border: 1px solid rgba(34, 197, 94, 0.45);
+color: #86EFAC; font-weight: 700; font-size: 0.95rem; align-items: center; justify-content: space-between; gap: 10px;
+}
+.selected-banner.visible { display: flex; }
+
+.test-matrix { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.matrix-cell {
+background: var(--bg-surface-elevated); border: 2px solid var(--border-subtle); border-radius: var(--radius-md);
+height: 68px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+font-weight: 700; font-size: 0.9rem; color: var(--text-secondary);
+}
+.matrix-cell span { font-size: 0.72rem; font-weight: 400; margin-top: 2px; }
+.matrix-cell.gaze-hover { border-color: var(--accent-gaze); color: var(--accent-gaze); background: rgba(250, 204, 21, 0.12); }
+.matrix-cell.gaze-triggered { border-color: var(--accent-ok); color: #86EFAC; background: rgba(34, 197, 94, 0.22); }
+
+.debug-panel { display: flex; flex-direction: column; gap: 12px; }
+.video-stage { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #05080D; border-radius: var(--radius-md); overflow: hidden; border: 2px solid var(--border-subtle); }
+#webcamVideo { display: none; }
+#debugCanvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+.video-overlay-hint {
+position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+padding: 16px; text-align: center; background: rgba(11, 15, 23, 0.9); color: var(--text-secondary); font-size: 0.86rem; gap: 8px;
+}
+.canvas-toolbar { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 8px; }
+.canvas-toolbar button { font-size: 0.78rem; padding: 6px 8px; min-height: 40px; }
+.legend-bar { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--text-secondary); margin-top: 6px; padding: 0 2px; flex-wrap: wrap; gap: 6px; }
+.legend-bar span i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+
+.telemetry-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; font-family: var(--font-mono); font-size: 0.74rem; }
+.tele-item { background: var(--bg-primary); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 6px 8px; }
+.tele-item .k { color: var(--text-secondary); display: block; font-size: 0.67rem; margin-bottom: 2px; }
+.tele-item .v { color: var(--accent-info); font-weight: 700; }
+
+.slider-list { display: flex; flex-direction: column; gap: 6px; }
+.slider-row { display: flex; flex-direction: column; gap: 2px; font-size: 0.78rem; }
+.slider-row-top { display: flex; justify-content: space-between; color: var(--text-secondary); }
+.slider-row-top strong { color: var(--text-primary); font-family: var(--font-mono); }
+input[type="range"] { width: 100%; accent-color: var(--accent-gaze); cursor: pointer; }
+
+.event-log {
+background: var(--bg-primary); border: 1px solid var(--border-subtle); border-radius: 8px;
+padding: 8px 10px; font-family: var(--font-mono); font-size: 0.73rem; color: #A7F3D0;
+min-height: 55px; max-height: 92px; overflow-y: auto; line-height: 1.4;
+}
+
+footer.app-footer {
+background: var(--bg-surface); border-top: 1px solid var(--border-subtle);
+padding: 8px 16px; font-size: 0.75rem; color: var(--text-secondary); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+}
+
+#gazeCursor {
+position: fixed; top: 50%; left: 50%; width: 44px; height: 44px; margin-left: -22px; margin-top: -22px;
+border-radius: 50%; border: 3px solid var(--accent-gaze); background: rgba(250, 204, 21, 0.15);
+box-shadow: 0 0 18px var(--accent-gaze-glow); pointer-events: none; z-index: 9999;
+display: flex; align-items: center; justify-content: center; will-change: left, top; transition: border-color 0.1s ease;
+}
+#gazeCursor.is-blinking { border-color: var(--accent-info); background: rgba(56, 189, 248, 0.18); }
+#gazeCursor::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-gaze); }
+#gazeProgressRing { position: absolute; inset: -5px; width: 48px; height: 48px; transform: rotate(-90deg); }
+#gazeProgressCircle { fill: none; stroke: var(--accent-ok); stroke-width: 4; stroke-dasharray: 138; stroke-dashoffset: 138; stroke-linecap: round; }
+</style>
+</head>
+<body>
+
+<div id="blinkHud" class="blink-hud" aria-live="polite" aria-hidden="true">
+<div class="blink-dots">
+<span id="blinkDot1" class="blink-dot"></span>
+<span id="blinkDot2" class="blink-dot"></span>
+</div>
+<div class="blink-timer-track"><div id="blinkTimerFill" class="blink-timer-fill"></div></div>
+<span id="blinkHudText" style="font-size:0.9rem;font-weight:700;">1/2 Blinzeln</span>
+</div>
+
+<div id="gazeCursor" aria-hidden="true">
+<svg id="gazeProgressRing" viewBox="0 0 48 48">
+<circle id="gazeProgressCircle" cx="24" cy="24" r="22"></circle>
+</svg>
+</div>
+
+<header>
+<div class="brand">
+<span class="brand-badge">v0.4.4</span>
+<h1>ICU-Speak Pro – Patienten-Kommunikation</h1>
+</div>
+<div class="controls-group">
+<select id="cameraSelect" title="Kamera auswählen"><option value="">Kameras werden gesucht...</option></select>
+<button type="button" class="primary" id="btnStartCamera">Kamera starten</button>
+<button type="button" id="btnCenterHead">Nullpunkt zentrieren</button>
+<button type="button" id="btnMicroPreset" class="active-toggle">Mikro-Modus: AN</button>
+<button type="button" id="btnBlinkToggle" class="active-toggle">2×-Blinzeln: AN</button>
+<button type="button" id="btnDwellToggle" title="Dwell-Auswahl per Verweildauer ein-/ausschalten">Dwell-Klick: AUS</button>
+<button type="button" id="btnDryRunToggle" class="active-toggle">Test-Modus: AN</button>
+<button type="button" id="btnResetSession" class="danger-btn" title="Löscht Sitzungsdaten für Schicht-/Patientenwechsel">Sitzung zurücksetzen</button>
+</div>
+</header>
+
+<div class="status-bar">
+<div class="status-indicator">
+<span class="dot" id="camDot"></span>
+<span id="camStatusText">Bereit – Lade MediaPipe Vision Engine...</span>
+</div>
+<div id="engineStatusSummary">Dwell standardmäßig AUS • Anti-Lock-Schutz aktiv • Rigider Schädel-Kern</div>
+</div>
+
+<main>
+<div class="workspace-left">
+<section class="section-card" id="commCard">
+<div class="section-header">
+<h2 id="commSectionTitle">Hauptmenü (6 Kacheln – sprachneutral)</h2>
+<span class="pill-dryrun" id="modeBadge">Dry-Run: Nur visuelles Feedback</span>
+</div>
+<div class="submenu-bar" id="submenuBar">
+<div class="submenu-title" id="submenuTitle">Untermenü</div>
+<button type="button" id="btnQuickBackMain" style="min-height:36px; padding:5px 12px; font-size:0.82rem;">← Hauptmenü</button>
+</div>
+<div class="patient-grid" id="dynamicCommGrid"></div>
+<div class="selected-banner" id="selectedBanner">
+<span id="selectedBannerText">Letzte Meldung: –</span>
+<button type="button" id="btnClearBanner" style="min-height:32px; padding:3px 10px; font-size:0.78rem;">Ausblenden</button>
+</div>
+</section>
+
+<section class="section-card">
+<div class="section-header">
+<h2>3×3 Kopf-Neigungs-Testfeld (Präzisions-Check)</h2>
+<span style="font-size:0.8rem; color:var(--text-secondary);" id="selectionHintText">Auswahl per 2×-Blinzeln (Dwell: AUS)</span>
+</div>
+<div class="test-matrix">
+<div class="matrix-cell gaze-target" data-label="Feld 1 (Oben-Links)">1 <span>Oben-Links</span></div>
+<div class="matrix-cell gaze-target" data-label="Feld 2 (Oben-Mitte)">2 <span>Oben-Mitte</span></div>
+<div class="matrix-cell gaze-target" data-label="Feld 3 (Oben-Rechts)">3 <span>Oben-Rechts</span></div>
+<div class="matrix-cell gaze-target" data-label="Feld 4 (Mitte-Links)">4 <span>Mitte-Links</span></div>
+<div class="matrix-cell gaze-target" data-label="Feld 5 (Zentrum)">5 <span>Zentrum</span></div>
+<div class="matrix-cell gaze-target" data-label="Feld 6 (Mitte-Rechts)">6 <span>Mitte-Rechts</span></div>
+<div class="matrix-cell gaze-target" data-label="Feld 7 (Unten-Links)">7 <span>Unten-Links</span></div>
+<div class="matrix-cell gaze-target" data-label="Feld 8 (Unten-Mitte)">8 <span>Unten-Mitte</span></div>
+<div class="matrix-cell gaze-target" data-label="Feld 9 (Unten-Rechts)">9 <span>Unten-Rechts</span></div>
+</div>
+</section>
+</div>
+
+<aside class="debug-panel">
+<section class="section-card">
+<div class="section-header">
+<h2>MediaPipe 478-Mesh & Rigider Schädel-Kern</h2>
+<span style="font-family:var(--font-mono); font-size:0.8rem; color:var(--accent-ok);" id="fpsCounter">0 FPS</span>
+</div>
+<div class="video-stage" id="videoStage">
+<video id="webcamVideo" autoplay playsinline muted></video>
+<canvas id="debugCanvas" width="480" height="360"></canvas>
+<div class="video-overlay-hint" id="videoOverlayHint">
+<strong>Kamera-Vorschau inaktiv</strong>
+<span>Klicke oben auf „Kamera starten“. Mimik und Iris bewegen den Cursor nicht.</span>
+</div>
+</div>
+<div class="canvas-toolbar">
+<button type="button" id="btnToggleMesh" class="active-toggle">478-Mesh Overlay: AN</button>
+<button type="button" id="btnPoseMixMode" class="active-toggle">Pose-Modus: Rigider Schädel</button>
+<button type="button" id="btnAutoDriftToggle" class="active-toggle">Auto-Kissen-Drift: AN</button>
+<button type="button" id="btnCenterHeadSecondary" class="warn-toggle">Nullpunkt jetzt setzen</button>
+</div>
+<div class="legend-bar">
+<span><i style="background:#22C55E;"></i>Nasenrücken (#6/#197)</span>
+<span><i style="background:#38BDF8;"></i>Augenwinkel (#33/#263 – Referenz)</span>
+<span><i style="background:#FB923C;"></i>Schläfe/Ohr (#234/#454)</span>
+<span><i style="background:#94A3B8;"></i>Mimik/Iris (ignoriert)</span>
+</div>
+<div class="telemetry-grid" style="margin-top:9px;">
+<div class="tele-item">
+<span class="k">3D-Kopfwinkel (Yaw / Pitch / Roll)</span>
+<span class="v" id="teleEulerAngles">0.0° / 0.0° / 0.0°</span>
+</div>
+<div class="tele-item">
+<span class="k">Mimik-Signal (Max / ignoriert)</span>
+<span class="v" id="teleMimikStatus">0% • IGNORIERT</span>
+</div>
+<div class="tele-item">
+<span class="k">Kopf-Steuersignal (dx / dy)</span>
+<span class="v" id="teleHeadDelta">0.0 px, 0.0 px</span>
+</div>
+<div class="tele-item">
+<span class="k">Blinzeln L/R & 2×-Impuls</span>
+<span class="v" id="teleBlendshapes">0% / 0% • 0/2 Blinzler</span>
+</div>
+</div>
+<div class="slider-list" style="margin-top:10px;">
+<div class="slider-row">
+<div class="slider-row-top"><span>Digitaler Kamera-Zoom</span><strong id="valZoomLevel">1.0x (Vollbild)</strong></div>
+<input type="range" id="sliderZoomLevel" min="1.0" max="2.4" step="0.1" value="1.0" />
+</div>
+<div class="slider-row">
+<div class="slider-row-top"><span>Basis-Empfindlichkeit</span><strong id="valHeadGain">32.0x</strong></div>
+<input type="range" id="sliderHeadGain" min="8.0" max="55.0" step="0.5" value="32.0" />
+</div>
+<div class="slider-row">
+<div class="slider-row-top"><span>Nichtlineare Beschleunigung</span><strong id="valAccelCurve">1.40x (Progressiv)</strong></div>
+<input type="range" id="sliderAccelCurve" min="1.00" max="2.30" step="0.05" value="1.40" />
+</div>
+<div class="slider-row">
+<div class="slider-row-top"><span>Nick-Verstärkung (Y)</span><strong id="valPitchBoost">1.65x</strong></div>
+<input type="range" id="sliderPitchBoost" min="0.80" max="2.60" step="0.05" value="1.65" />
+</div>
+<div class="slider-row">
+<div class="slider-row-top"><span>Cursor-Glättung (1€)</span><strong id="valStabilize">0.68</strong></div>
+<input type="range" id="sliderStabilize" min="0.20" max="0.96" step="0.02" value="0.68" />
+</div>
+<div class="slider-row">
+<div class="slider-row-top"><span>Stillstand-Ruhezone</span><strong id="valPoseDeadzone">0.6 px</strong></div>
+<input type="range" id="sliderPoseDeadzone" min="0.0" max="3.5" step="0.1" value="0.6" />
+</div>
+<div class="slider-row">
+<div class="slider-row-top"><span>Dwell-Verweildauer (ms)</span><strong id="valDwell">1600 ms</strong></div>
+<input type="range" id="sliderDwell" min="700" max="3200" step="100" value="1600" />
+</div>
+<div class="slider-row">
+<div class="slider-row-top"><span>2×-Blinzel-Zeitfenster (ms)</span><strong id="valBlinkWindow">1100 ms</strong></div>
+<input type="range" id="sliderBlinkWindow" min="600" max="1800" step="50" value="1100" />
+</div>
+</div>
+<div style="margin-top:8px;">
+<div style="font-size:0.74rem; color:var(--text-secondary); margin-bottom:4px;">System- & MediaPipe-Protokoll:</div>
+<div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.4.4 bereit (Dwell AUS, Anti-Lock-Schutz aktiv).</div>
+</div>
+</section>
+</aside>
+</main>
+
+<footer class="app-footer">
+<span>ICU-Speak Pro • Version <strong>v0.4.4</strong> • Stand: 2026-12-17</span>
+<span>Lokale Verarbeitung (kein Cloud-Versand) • Telemetrie live & Anti-Lock-Blinzelschutz aktiv.</span>
+</footer>
+
+<script type="module">
+/* === 1. CONFIG & VERSION === */
+const APP_META = {
+name: "ICU-Speak Pro",
+version: "0.4.4",
+stage: "Release",
+date: "2026-12-17",
+defaultBlinkWindowMs: 1100,
+blinkActiveThreshold: 0.45,
+blinkOnsetThreshold: 0.32,
+blinkPostHoldMs: 140,
+maxBlinkHoldMs: 600,
+irisStartIndex: 468,
+irisEndIndex: 477
+};
+
+const STORAGE_KEY_BLINK_WINDOW = "icu_speak_blink_window_ms";
+
+const MIMIK_BLENDSHAPES = [
+"jawOpen", "mouthSmileLeft", "mouthSmileRight",
+"mouthFrownLeft", "mouthFrownRight", "mouthPucker",
+"mouthFunnel", "browDownLeft", "browDownRight",
+"browInnerUp", "browOuterUpLeft", "browOuterUpRight", "cheekPuff"
+];
+
+const ICONS = {
+lungs: `<svg viewBox="0 0 24 24"><path d="M12 3v7"/><path d="M12 10c-2 0-4 1-5.5 3S4 18 6 20s4.5 1 5.5-2"/><path d="M12 10c2 0 4 1 5.5 3S20 18 18 20s-4.5 1-5.5-2"/></svg>`,
+suction: `<svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/></svg>`,
+tube: `<svg viewBox="0 0 24 24"><path d="M9 4v8a3 3 0 0 0 6 0V4"/><path d="M12 15v5"/><path d="M8 20h8"/></svg>`,
+cough: `<svg viewBox="0 0 24 24"><circle cx="9" cy="12" r="4"/><path d="M15 9l4-2M16 12h5M15 15l4 2"/></svg>`,
+pain: `<svg viewBox="0 0 24 24"><path d="M12 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/><path d="M6 22v-5a6 6 0 0 1 12 0v5"/><circle cx="12" cy="14" r="2.2" fill="#F59E0B" stroke="none"/></svg>`,
+head: `<svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="6"/><path d="M8 20c0-2.5 2-4 4-4s4 1.5 4 4"/></svg>`,
+chest: `<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.5-9-9a5 5 0 0 1 9-3.5A5 5 0 0 1 21 11c-2 4.5-9 9-9 9z"/></svg>`,
+belly: `<svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="6" ry="8"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>`,
+back: `<svg viewBox="0 0 24 24"><path d="M12 3v18M8 7h8M8 12h8M8 17h8"/></svg>`,
+bed: `<svg viewBox="0 0 24 24"><path d="M3 18v-8h18v8"/><path d="M3 14h18"/><path d="M7 10a2 2 0 1 1 4 0"/></svg>`,
+arrowUp: `<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>`,
+arrowDown: `<svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>`,
+turn: `<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 2.3 5.7"/><path d="M4 7v5h5"/></svg>`,
+cold: `<svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M5 5l14 14M19 5L5 19"/></svg>`,
+warm: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>`,
+drop: `<svg viewBox="0 0 24 24"><path d="M12 3l6 7a7 7 0 1 1-12 0l6-7z"/></svg>`,
+nausea: `<svg viewBox="0 0 24 24"><path d="M4 12c2-3 4 3 6 0s4 3 6 0 4 3 4 0"/><circle cx="12" cy="12" r="9"/></svg>`,
+toilet: `<svg viewBox="0 0 24 24"><path d="M7 4v7h10"/><path d="M7 11a5 5 0 0 0 10 0"/><path d="M10 16v4M14 16v4M8 20h8"/></svg>`,
+light: `<svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>`,
+check: `<svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>`,
+cross: `<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>`,
+bell: `<svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>`,
+question: `<svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 5.1 2.1c-.8.8-2.1 1.4-2.1 2.9"/><circle cx="12" cy="18" r="1" fill="currentColor"/></svg>`,
+clock: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+people: `<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.5"/><path d="M3 19a6 6 0 0 1 12 0"/><path d="M14 19a4 4 0 0 1 7 0"/></svg>`,
+phone: `<svg viewBox="0 0 24 24"><path d="M6 4h4l2 5-2.5 1.5a11 11 0 0 0 4 4L15 12l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 4 6a2 2 0 0 1 2-2z"/></svg>`,
+location: `<svg viewBox="0 0 24 24"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>`,
+backArrow: `<svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>`
+};
+
+const MENUS = {
+main: {
+title: "Hauptmenü (6 Kacheln – sprachneutral)",
+items: [
+{ label: "Atmung & Tubus", icon: "lungs", tone: "danger", submenu: "breathing", badge: "Menü ▸" },
+{ label: "Schmerz", icon: "pain", tone: "warn", submenu: "pain", badge: "Menü ▸" },
+{ label: "Lagerung & Komfort", icon: "bed", tone: "neutral", submenu: "comfort", badge: "Menü ▸" },
+{ label: "Pflege & Bedürfnisse", icon: "drop", tone: "info", submenu: "care", badge: "Menü ▸" },
+{ label: "Ja / Nein & Hilfe", icon: "check", tone: "ok", submenu: "quick", badge: "Menü ▸" },
+{ label: "Angehörige & Info", icon: "people", tone: "neutral", submenu: "info", badge: "Menü ▸" }
+]
+},
+breathing: {
+title: "Atmung & Tubus",
+items: [
+{ label: "Luftnot / Beklemmung", speak: "Ich bekomme schlecht Luft.", icon: "lungs", tone: "danger" },
+{ label: "Absaugen / Schleim", speak: "Bitte absaugen, ich habe Schleim.", icon: "suction", tone: "info" },
+{ label: "Tubus drückt", speak: "Der Schlauch drückt oder stört mich.", icon: "tube", tone: "warn" },
+{ label: "Hustenreiz", speak: "Ich habe starken Hustenreiz.", icon: "cough", tone: "warn" },
+{ label: "Atemhilfe prüfen", speak: "Bitte die Beatmung prüfen.", icon: "bell", tone: "danger" },
+{ label: "Zurück", icon: "backArrow", tone: "info", action: "back" }
+]
+},
+pain: {
+title: "Wo sind die Schmerzen?",
+items: [
+{ label: "Kopf / Gesicht", speak: "Ich habe Schmerzen am Kopf.", icon: "head", tone: "warn" },
+{ label: "Hals / Tubus", speak: "Ich habe Schmerzen im Hals oder am Schlauch.", icon: "tube", tone: "warn" },
+{ label: "Brust / Thorax", speak: "Ich habe Schmerzen in der Brust.", icon: "chest", tone: "danger" },
+{ label: "Bauch", speak: "Ich habe Schmerzen im Bauch.", icon: "belly", tone: "warn" },
+{ label: "Rücken / Beine", speak: "Ich habe Schmerzen am Rücken oder in den Beinen.", icon: "back", tone: "warn" },
+{ label: "Zurück", icon: "backArrow", tone: "info", action: "back" }
+]
+},
+comfort: {
+title: "Lagerung & Komfort",
+items: [
+{ label: "Kopf höher", speak: "Bitte das Kopfteil höher stellen.", icon: "arrowUp", tone: "neutral" },
+{ label: "Kopf tiefer", speak: "Bitte das Kopfteil tiefer stellen.", icon: "arrowDown", tone: "neutral" },
+{ label: "Zur Seite drehen", speak: "Bitte drehen Sie mich zur Seite.", icon: "turn", tone: "neutral" },
+{ label: "Mir ist kalt", speak: "Mir ist kalt, bitte eine Decke.", icon: "cold", tone: "info" },
+{ label: "Mir ist warm", speak: "Mir ist zu warm.", icon: "warm", tone: "warn" },
+{ label: "Zurück", icon: "backArrow", tone: "info", action: "back" }
+]
+},
+care: {
+title: "Pflege & Bedürfnisse",
+items: [
+{ label: "Mund befeuchten", speak: "Mein Mund ist trocken, bitte befeuchten.", icon: "drop", tone: "info" },
+{ label: "Durst", speak: "Ich habe Durst.", icon: "drop", tone: "info" },
+{ label: "Übelkeit", speak: "Mir ist übel.", icon: "nausea", tone: "warn" },
+{ label: "Stuhlgang / Urin", speak: "Ich muss auf die Toilette oder die Pfanne.", icon: "toilet", tone: "neutral" },
+{ label: "Licht dimmen", speak: "Bitte das Licht dimmen.", icon: "light", tone: "neutral" },
+{ label: "Zurück", icon: "backArrow", tone: "info", action: "back" }
+]
+},
+quick: {
+title: "Ja / Nein & Hilfe",
+items: [
+{ label: "JA", speak: "Ja.", icon: "check", tone: "ok" },
+{ label: "NEIN", speak: "Nein.", icon: "cross", tone: "danger" },
+{ label: "Hilfe rufen", speak: "Ich brauche bitte sofort Hilfe.", icon: "bell", tone: "danger" },
+{ label: "Nicht verstanden", speak: "Ich habe das nicht verstanden.", icon: "question", tone: "warn" },
+{ label: "Danke", speak: "Vielen Dank.", icon: "check", tone: "ok" },
+{ label: "Zurück", icon: "backArrow", tone: "info", action: "back" }
+]
+},
+info: {
+title: "Angehörige & Info",
+items: [
+{ label: "Wann kommt Besuch?", speak: "Wann kommt mein Besuch?", icon: "people", tone: "neutral" },
+{ label: "Wie spät ist es?", speak: "Wie spät ist es?", icon: "clock", tone: "neutral" },
+{ label: "Wo bin ich?", speak: "Wo bin ich gerade?", icon: "location", tone: "info" },
+{ label: "Telefon / Nachricht", speak: "Können Sie meine Familie anrufen?", icon: "phone", tone: "info" },
+{ label: "Arzt sprechen", speak: "Ich möchte bitte mit dem Arzt sprechen.", icon: "bell", tone: "warn" },
+{ label: "Zurück", icon: "backArrow", tone: "info", action: "back" }
+]
+}
+};
+
+/* === 2. STATE === */
+const state = {
+stream: null, running: false, dryRun: true,
+faceLandmarker: null, mpReady: false, mpDelegate: "GPU", lastVideoTime: -1,
+showFullMesh: true, poseMode: "rigidSkull", autoDriftComp: true,
+zoomLevel: 1.0, viewCrop: { x: 0, y: 0, w: 1, h: 1 },
+gazeX: window.innerWidth / 2, gazeY: window.innerHeight / 2,
+hasNeutralPose: false,
+neutralYawDeg: 0, neutralPitchDeg: 0, neutralShiftX: 0, neutralShiftY: 0,
+currentYawDeg: 0, currentPitchDeg: 0, currentRollDeg: 0, currentShiftX: 0, currentShiftY: 0,
+blinkLeft: 0, blinkRight: 0, blinkConfirmEnabled: true,
+blinkWindowMs: parseInt(localStorage.getItem(STORAGE_KEY_BLINK_WINDOW), 10) || APP_META.defaultBlinkWindowMs,
+blinkCount: 0, blinkWasClosed: false, blinkFirstTime: 0, blinkCooldownUntil: 0,
+blinkCursorHoldUntil: 0, blinkHoldStartTime: 0,
+mimikScore: 0,
+faceDetected: false, lostFramesCount: 0,
+keyLandmarks: [], allLandmarksNorm: null, faceBoundsNorm: { x: 0.3, y: 0.2, w: 0.4, h: 0.5 },
+microMode: true, dwellEnabled: false, activeMenu: "main", hitCounter: 0, hoveredEl: null, hoverStart: null,
+headGain: 32.0, accelCurve: 1.40, pitchBoost: 1.65, stabilize: 0.68, poseDeadzone: 0.6, deadzonePx: 3.5, dwellDuration: 1600
+};
+
+class OneEuroFilter {
+constructor(minCutoff = 0.45, beta = 0.015, dCutoff = 1.0) {
+this.minCutoff = minCutoff; this.beta = beta; this.dCutoff = dCutoff;
+this.xPrev = null; this.dxPrev = 0; this.tPrev = null;
+}
+reset() { this.xPrev = null; this.dxPrev = 0; this.tPrev = null; }
+alpha(cutoff, dt) { const tau = 1.0 / (2 * Math.PI * cutoff); return 1.0 / (1.0 + tau / dt); }
+filter(x, t) {
+if (this.tPrev === null) { this.xPrev = x; this.tPrev = t; return x; }
+const dt = Math.max(0.001, Math.min(0.12, (t - this.tPrev) / 1000));
+this.tPrev = t;
+const dx = (x - this.xPrev) / dt;
+const aD = this.alpha(this.dCutoff, dt);
+const dxHat = aD * dx + (1 - aD) * this.dxPrev;
+this.dxPrev = dxHat;
+const cutoff = this.minCutoff + this.beta * Math.abs(dxHat);
+const a = this.alpha(cutoff, dt);
+const xHat = a * x + (1 - a) * this.xPrev;
+this.xPrev = xHat;
+return xHat;
+}
+}
+
+const filterX = new OneEuroFilter(0.45, 0.015);
+const filterY = new OneEuroFilter(0.45, 0.015);
+
+function updateFilterParams() {
+const minCutoff = Math.max(0.22, 1.95 - state.stabilize * 1.75);
+const beta = Math.max(0.006, 0.032 * (1.02 - state.stabilize));
+filterX.minCutoff = minCutoff; filterX.beta = beta;
+filterY.minCutoff = minCutoff; filterY.beta = beta;
+state.deadzonePx = Math.max(2.0, Math.min(5.0, Math.round((state.stabilize * 5.2) * 2) / 2));
+}
+updateFilterParams();
+
+function applySoftDeadzone(val, deadzone) {
+const mag = Math.abs(val);
+if (mag <= deadzone) return 0;
+return Math.sign(val) * (mag - deadzone);
+}
+
+const video = document.getElementById("webcamVideo");
+const canvas = document.getElementById("debugCanvas");
+const ctx = canvas.getContext("2d");
+const cameraSelect = document.getElementById("cameraSelect");
+const camDot = document.getElementById("camDot");
+const camStatusText = document.getElementById("camStatusText");
+const videoOverlayHint = document.getElementById("videoOverlayHint");
+const gazeCursor = document.getElementById("gazeCursor");
+const gazeProgressCircle = document.getElementById("gazeProgressCircle");
+const eventLog = document.getElementById("eventLog");
+
+function logEvent(msg) {
+const time = new Date().toLocaleTimeString("de-DE", { hour12: false });
+eventLog.innerHTML = `[${time}] ${msg}<br>` + eventLog.innerHTML;
+}
+
+const BlinkUI = {
+hud: document.getElementById("blinkHud"), dot1: document.getElementById("blinkDot1"), dot2: document.getElementById("blinkDot2"),
+timerFill: document.getElementById("blinkTimerFill"), text: document.getElementById("blinkHudText"), activeTile: null, timerId: null,
+setStep(count, windowMs = state.blinkWindowMs, tileEl = null) {
+if (!this.hud) return;
+clearTimeout(this.timerId);
+if (this.activeTile) this.activeTile.classList.remove("blink-step-1", "blink-confirmed");
+this.activeTile = tileEl;
+if (count === 0) { this.reset(); return; }
+if (count === 1) {
+this.hud.className = "blink-hud is-visible state-one";
+this.dot1.className = "blink-dot filled"; this.dot2.className = "blink-dot";
+this.text.textContent = "1/2 – Nochmal blinzeln";
+if (tileEl) tileEl.classList.add("blink-step-1");
+this.timerFill.style.transition = "none"; this.timerFill.style.transform = "scaleX(1)";
+void this.timerFill.offsetWidth;
+this.timerFill.style.transition = `transform ${windowMs}ms linear`;
+this.timerFill.style.transform = "scaleX(0)";
+this.timerId = setTimeout(() => this.reset(), windowMs);
+return;
+}
+if (count >= 2) {
+this.hud.className = "blink-hud is-visible state-confirmed";
+this.dot1.className = "blink-dot confirmed"; this.dot2.className = "blink-dot confirmed";
+this.text.textContent = "✓ Bestätigt";
+this.timerFill.style.transition = "none"; this.timerFill.style.transform = "scaleX(1)";
+if (tileEl) tileEl.classList.add("blink-confirmed");
+this.timerId = setTimeout(() => this.reset(), 650);
+}
+},
+reset() {
+clearTimeout(this.timerId);
+if (this.hud) this.hud.className = "blink-hud";
+if (this.dot1) this.dot1.className = "blink-dot";
+if (this.dot2) this.dot2.className = "blink-dot";
+if (this.activeTile) { this.activeTile.classList.remove("blink-step-1", "blink-confirmed"); this.activeTile = null; }
+}
+};
+
+/* === 3. TRACKING / INPUT ENGINE === */
+function isIrisLandmarkIndex(i) { return i >= APP_META.irisStartIndex && i <= APP_META.irisEndIndex; }
+
+async function initMediaPipeFaceLandmarker() {
+const candidateBundles = [
+{ label: "Lokal (Offline-Bundle)", jsUrl: "./mediapipe/vision_bundle.mjs", wasmPath: "./mediapipe/wasm", modelPath: "./models/face_landmarker.task" },
+{ label: "CDN / Browser-Cache (v0.10.32)", jsUrl: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/vision_bundle.mjs", wasmPath: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm", modelPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task" }
+];
+for (const bundle of candidateBundles) {
+try {
+const visionMod = await import(bundle.jsUrl);
+const { FaceLandmarker, FilesetResolver } = visionMod;
+const filesetResolver = await FilesetResolver.forVisionTasks(bundle.wasmPath);
+let delegateUsed = "GPU";
+try {
+state.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
+baseOptions: { modelAssetPath: bundle.modelPath, delegate: "GPU" },
+outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true,
+runningMode: "VIDEO", numFaces: 1,
+minFaceDetectionConfidence: 0.45, minFacePresenceConfidence: 0.45, minTrackingConfidence: 0.45
+});
+} catch {
+delegateUsed = "CPU";
+state.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
+baseOptions: { modelAssetPath: bundle.modelPath, delegate: "CPU" },
+outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true, runningMode: "VIDEO", numFaces: 1
+});
+}
+state.mpReady = true; state.mpDelegate = delegateUsed;
+camStatusText.textContent = "Bereit – Bitte „Kamera starten“ klicken";
+logEvent(`MediaPipe geladen (${bundle.label} [${delegateUsed}]). Dwell AUS, Anti-Lock aktiv.`);
+return;
+} catch {
+logEvent(`Hinweis (${bundle.label}): nicht erreichbar.`);
+}
+}
+camDot.className = "dot error";
+camStatusText.textContent = "MediaPipe-Modell fehlt – bitte Offline-Dateien oder Internet prüfen.";
+}
+
+function scoreCameraLabel(label) {
+const l = (label || "").toLowerCase();
+const phoneKeywords = ["iphone", "ipad", "android", "honor", "samsung", "pixel", "continuity", "camo", "droidcam", "iriun", "epoccam", "virtual", "obs"];
+const laptopKeywords = ["integrated", "built-in", "internal", "webcam", "hd camera", "facetime", "chicony", "realtek", "front"];
+if (phoneKeywords.some(k => l.includes(k))) return -100;
+if (laptopKeywords.some(k => l.includes(k))) return 100;
+return 0;
+}
+
+async function populateCameraList() {
+if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return [];
+const devices = await navigator.mediaDevices.enumerateDevices();
+const videoDevices = devices.filter(d => d.kind === "videoinput");
+const sorted = [...videoDevices].sort((a, b) => scoreCameraLabel(b.label) - scoreCameraLabel(a.label));
+cameraSelect.innerHTML = "";
+if (sorted.length === 0) {
+const opt = document.createElement("option"); opt.value = ""; opt.textContent = "Keine Kamera gefunden";
+cameraSelect.appendChild(opt); return [];
+}
+sorted.forEach((dev, idx) => {
+const opt = document.createElement("option"); opt.value = dev.deviceId; opt.textContent = dev.label || `Kamera ${idx + 1}`;
+cameraSelect.appendChild(opt);
+});
+return sorted;
+}
+
+async function acquireStreamWithFallback(targetId) {
+const attempts = [];
+if (targetId) {
+attempts.push({ video: { deviceId: { exact: targetId }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+attempts.push({ video: { deviceId: { ideal: targetId } }, audio: false });
+}
+attempts.push({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+attempts.push({ video: true, audio: false });
+let lastErr = null;
+for (const c of attempts) {
+try { return await navigator.mediaDevices.getUserMedia(c); }
+catch (err) { lastErr = err; if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) throw err; }
+}
+throw lastErr || new Error("Keine Kamera verfügbar.");
+}
+
+async function startCamera(preferredDeviceId = null) {
+try {
+if (!state.mpReady) await initMediaPipeFaceLandmarker();
+if (state.stream) { state.stream.getTracks().forEach(t => t.stop()); state.stream = null; }
+const sorted = await populateCameraList();
+const targetId = preferredDeviceId || (sorted[0] ? sorted[0].deviceId : null);
+state.stream = await acquireStreamWithFallback(targetId);
+video.srcObject = state.stream;
+await video.play();
+state.running = true; state.hasNeutralPose = false; state.lastVideoTime = -1;
+state.blinkCursorHoldUntil = 0; state.blinkHoldStartTime = 0;
+filterX.reset(); filterY.reset();
+camDot.className = "dot live";
+const activeTrack = state.stream.getVideoTracks()[0];
+camStatusText.textContent = `Aktiv: ${activeTrack.label || "Front-Kamera"}`;
+videoOverlayHint.style.display = "none";
+logEvent("Kamera aktiv. Telemetrie live & Anti-Lock-Blinzelschutz aktiv.");
+requestAnimationFrame(processFrame);
+} catch (err) {
+camDot.className = "dot error";
+camStatusText.textContent = `Kamera-Fehler (${err.name || "Error"})`;
+videoOverlayHint.style.display = "flex";
+logEvent(`Kamera-Fehler: ${err.message || err}`);
+}
+}
+
+/* Rigider Schädel-Kern: anchorY nutzt knöchernen Nasenrücken/Nasion (#6/#197/#168) ohne Augenwinkel-Lidzug */
+function estimateRigidSkullPose(lm) {
+const nasion = lm[6];
+const nasalBridge = lm[197];
+const bridgeMid = lm[168] || nasalBridge;
+const leftTemple = lm[234];
+const rightTemple = lm[454];
+const leftEyeOuter = lm[33];
+const rightEyeOuter = lm[263];
+
+const skullW = Math.max(0.05, Math.hypot(rightTemple.x - leftTemple.x, rightTemple.y - leftTemple.y));
+const midTempleX = (leftTemple.x + rightTemple.x) * 0.5;
+const midTempleY = (leftTemple.y + rightTemple.y) * 0.5;
+
+const anchorX = (nasion.x * 0.45 + nasalBridge.x * 0.35 + bridgeMid.x * 0.20);
+const anchorY = (nasion.y * 0.45 + nasalBridge.y * 0.35 + bridgeMid.y * 0.20);
+
+return {
+yawDeg: ((anchorX - midTempleX) / skullW) * 98.0,
+pitchDeg: ((anchorY - midTempleY) / skullW) * 110.0,
+rollDeg: Math.atan2(rightEyeOuter.y - leftEyeOuter.y, rightEyeOuter.x - leftEyeOuter.x) * (180 / Math.PI),
+shiftX: 1 - anchorX,
+shiftY: anchorY
+};
+}
+
+function processDoubleBlink(blinkL, blinkR, now) {
+const isClosed = (blinkL > APP_META.blinkActiveThreshold || blinkR > APP_META.blinkActiveThreshold);
+if (!state.blinkConfirmEnabled || !state.hoveredEl) {
+if (state.blinkCount !== 0) { state.blinkCount = 0; BlinkUI.reset(); }
+state.blinkWasClosed = isClosed; return;
+}
+if (now < state.blinkCooldownUntil) { state.blinkWasClosed = isClosed; return; }
+if (state.blinkCount === 1 && (now - state.blinkFirstTime) > state.blinkWindowMs) {
+state.blinkCount = 0; BlinkUI.reset();
+}
+if (isClosed && !state.blinkWasClosed) {
+if (state.blinkCount === 0) {
+state.blinkCount = 1; state.blinkFirstTime = now;
+BlinkUI.setStep(1, state.blinkWindowMs, state.hoveredEl);
+} else if (state.blinkCount === 1 && (now - state.blinkFirstTime) <= state.blinkWindowMs) {
+state.blinkCount = 0; state.blinkCooldownUntil = now + 750;
+const targetEl = state.hoveredEl;
+BlinkUI.setStep(2, 0, targetEl);
+triggerTarget(targetEl, now, "2×-Blinzeln");
+}
+}
+state.blinkWasClosed = isClosed;
+}
+
+function processMediaPipeResults(results, now) {
+if (!results || !results.faceLandmarks || results.faceLandmarks.length === 0) {
+state.lostFramesCount++;
+if (state.lostFramesCount >= 6) {
+state.faceDetected = false; state.allLandmarksNorm = null; state.keyLandmarks = []; BlinkUI.reset();
+}
+return;
+}
+state.lostFramesCount = 0; state.faceDetected = true;
+const lm = results.faceLandmarks[0];
+state.allLandmarksNorm = lm;
+
+let minX = 1, minY = 1, maxX = 0, maxY = 0;
+for (let i = 0; i < lm.length; i++) {
+if (isIrisLandmarkIndex(i)) continue;
+if (lm[i].x < minX) minX = lm[i].x; if (lm[i].x > maxX) maxX = lm[i].x;
+if (lm[i].y < minY) minY = lm[i].y; if (lm[i].y > maxY) maxY = lm[i].y;
+}
+state.faceBoundsNorm = {
+x: Math.max(0, minX - 0.02), y: Math.max(0, minY - 0.03),
+w: Math.min(1, (maxX - minX) + 0.04), h: Math.min(1, (maxY - minY) + 0.06)
+};
+
+state.keyLandmarks = [
+{ name: "Nasion", x: 1 - lm[6].x, y: lm[6].y, color: "#22C55E" },
+{ name: "Nasenrücken", x: 1 - lm[197].x, y: lm[197].y, color: "#22C55E" },
+{ name: "Auge L", x: 1 - lm[33].x, y: lm[33].y, color: "#38BDF8" },
+{ name: "Auge R", x: 1 - lm[263].x, y: lm[263].y, color: "#38BDF8" },
+{ name: "Schläfe L", x: 1 - lm[234].x, y: lm[234].y, color: "#FB923C" },
+{ name: "Schläfe R", x: 1 - lm[454].x, y: lm[454].y, color: "#FB923C" }
+];
+
+const skullPose = estimateRigidSkullPose(lm);
+state.currentYawDeg = -skullPose.yawDeg;
+state.currentPitchDeg = skullPose.pitchDeg;
+state.currentRollDeg = -skullPose.rollDeg;
+state.currentShiftX = skullPose.shiftX;
+state.currentShiftY = skullPose.shiftY;
+
+let blinkL = 0, blinkR = 0, maxMimik = 0;
+if (results.faceBlendshapes && results.faceBlendshapes.length > 0) {
+const cats = results.faceBlendshapes[0].categories;
+for (let i = 0; i < cats.length; i++) {
+const name = cats[i].categoryName;
+const score = cats[i].score;
+if (name === "eyeBlinkLeft") blinkL = score;
+else if (name === "eyeBlinkRight") blinkR = score;
+else if (MIMIK_BLENDSHAPES.includes(name) && score > maxMimik) maxMimik = score;
+}
+}
+state.blinkLeft = blinkL; state.blinkRight = blinkR; state.mimikScore = maxMimik;
+
+if (!state.hasNeutralPose) {
+captureNeutralZeroPoint();
+logEvent(`Rigider 3D-Nullpunkt gesetzt (Yaw ${state.neutralYawDeg.toFixed(1)}°, Pitch ${state.neutralPitchDeg.toFixed(1)}°).`);
+}
+
+let deltaYaw = state.currentYawDeg - state.neutralYawDeg;
+let deltaPitch = state.currentPitchDeg - state.neutralPitchDeg;
+
+let rawDx, rawDy;
+if (state.poseMode === "anglesOnly") {
+rawDx = deltaYaw * 1.45;
+rawDy = deltaPitch * 1.55;
+} else {
+const shiftDx = (state.currentShiftX - state.neutralShiftX) * 260.0;
+const shiftDy = (state.currentShiftY - state.neutralShiftY) * 260.0;
+rawDx = deltaYaw * 1.10 + shiftDx * 0.45;
+rawDy = deltaPitch * 1.20 + shiftDy * 0.45;
+}
+
+const normDx = applySoftDeadzone(rawDx, state.poseDeadzone);
+const normDy = applySoftDeadzone(rawDy, state.poseDeadzone);
+
+// Telemetrie IMMER vor einem möglichen Blinzel-Halt aktualisieren
+document.getElementById("teleMimikStatus").textContent = `${Math.round(maxMimik * 100)}% • IGNORIERT`;
+document.getElementById("teleEulerAngles").textContent =
+`${deltaYaw >= 0 ? "+" : ""}${deltaYaw.toFixed(1)}° / ${deltaPitch >= 0 ? "+" : ""}${deltaPitch.toFixed(1)}° / ${state.currentRollDeg.toFixed(1)}°`;
+document.getElementById("teleHeadDelta").textContent =
+`${normDx >= 0 ? "+" : ""}${normDx.toFixed(1)} px, ${normDy >= 0 ? "+" : ""}${normDy.toFixed(1)} px`;
+
+const maxBlink = Math.max(blinkL, blinkR);
+const isBlinkingNow = maxBlink > APP_META.blinkActiveThreshold;
+const isBlinkOnset = maxBlink > APP_META.blinkOnsetThreshold;
+
+if (isBlinkingNow || isBlinkOnset) {
+if (state.blinkHoldStartTime === 0) state.blinkHoldStartTime = now;
+state.blinkCursorHoldUntil = now + APP_META.blinkPostHoldMs;
+} else {
+if (now >= state.blinkCursorHoldUntil) state.blinkHoldStartTime = 0;
+}
+
+const holdExceededMax = state.blinkHoldStartTime > 0 && (now - state.blinkHoldStartTime) > APP_META.maxBlinkHoldMs;
+const isBlinkPhase = !holdExceededMax && (isBlinkingNow || isBlinkOnset || now < state.blinkCursorHoldUntil);
+
+gazeCursor.classList.toggle("is-blinking", isBlinkPhase);
+processDoubleBlink(blinkL, blinkR, now);
+
+if (isBlinkPhase) {
+filterX.filter(state.gazeX, now);
+filterY.filter(state.gazeY, now);
+document.getElementById("teleBlendshapes").textContent =
+`${Math.round(blinkL * 100)}% / ${Math.round(blinkR * 100)}% • ${state.blinkCount}/2 [BLINZEL-HALT]`;
+return;
+}
+
+document.getElementById("teleBlendshapes").textContent =
+`${Math.round(blinkL * 100)}% / ${Math.round(blinkR * 100)}% • ${state.blinkCount}/2 Blinzler${holdExceededMax ? " [FREI]" : ""}`;
+
+if (state.autoDriftComp && Math.abs(deltaYaw) < 2.2 && Math.abs(deltaPitch) < 1.8) {
+const driftAlpha = 0.004;
+state.neutralYawDeg += deltaYaw * driftAlpha;
+state.neutralPitchDeg += deltaPitch * driftAlpha;
+state.neutralShiftX += (state.currentShiftX - state.neutralShiftX) * driftAlpha;
+state.neutralShiftY += (state.currentShiftY - state.neutralShiftY) * driftAlpha;
+}
+
+const nonLinearX = Math.sign(normDx) * Math.pow(Math.abs(normDx) / 10.0, state.accelCurve) * 10.0;
+const nonLinearY = Math.sign(normDy) * Math.pow(Math.abs(normDy) / 10.0, state.accelCurve) * 10.0;
+const gainScale = state.headGain / 18.5;
+const targetX = window.innerWidth / 2 + nonLinearX * 26.0 * gainScale;
+const targetY = window.innerHeight / 2 + nonLinearY * 26.0 * gainScale * state.pitchBoost;
+const clampedTargetX = Math.max(24, Math.min(window.innerWidth - 24, targetX));
+const clampedTargetY = Math.max(24, Math.min(window.innerHeight - 24, targetY));
+
+const smoothX = filterX.filter(clampedTargetX, now);
+const smoothY = filterY.filter(clampedTargetY, now);
+if (Math.hypot(smoothX - state.gazeX, smoothY - state.gazeY) > state.deadzonePx) {
+state.gazeX = smoothX; state.gazeY = smoothY;
+}
+}
+
+function updateViewCrop() {
+const z = state.zoomLevel;
+if (z <= 1.01) { state.viewCrop = { x: 0, y: 0, w: 1, h: 1 }; return; }
+const cropW = 1 / z, cropH = 1 / z;
+let cx = 0.5, cy = 0.5;
+if (state.faceDetected) {
+cx = 1 - (state.faceBoundsNorm.x + state.faceBoundsNorm.w * 0.5);
+cy = state.faceBoundsNorm.y + state.faceBoundsNorm.h * 0.5;
+}
+state.viewCrop = {
+x: Math.max(0, Math.min(1 - cropW, cx - cropW * 0.5)),
+y: Math.max(0, Math.min(1 - cropH, cy - cropH * 0.5)),
+w: cropW, h: cropH
+};
+}
+
+function normViewToCanvas(nx, ny) {
+const { x, y, w, h } = state.viewCrop;
+return { cx: ((nx - x) / w) * canvas.width, cy: ((ny - y) / h) * canvas.height };
+}
+
+/* === 4. UI RENDER & NAVIGATION === */
+function renderMenu(menuKey) {
+const menu = MENUS[menuKey] || MENUS.main;
+state.activeMenu = menuKey;
+const grid = document.getElementById("dynamicCommGrid");
+const submenuBar = document.getElementById("submenuBar");
+document.getElementById("commSectionTitle").textContent = menuKey === "main" ? menu.title : `Untermenü: ${menu.title}`;
+document.getElementById("submenuTitle").textContent = menu.title;
+submenuBar.classList.toggle("open", menuKey !== "main");
+
+grid.innerHTML = menu.items.map(item => {
+const isBack = item.action === "back";
+const cls = isBack ? "comm-tile back-tile gaze-target" : `comm-tile tone-${item.tone} gaze-target`;
+const badge = item.badge ? `<span class="tile-badge-sub">${item.badge}</span>` : "";
+return `<div class="${cls}" data-label="${item.label}" data-speak="${item.speak || item.label}" data-submenu="${item.submenu || ""}" data-action="${item.action || ""}">${badge}${ICONS[item.icon] || ""}<div class="label">${item.label}</div></div>`;
+}).join("");
+
+grid.querySelectorAll(".comm-tile").forEach(el => {
+el.addEventListener("click", () => triggerTarget(el, performance.now(), "Touch/Klick"));
+});
+state.hoveredEl = null; state.hoverStart = null; state.blinkCount = 0; BlinkUI.reset();
+gazeProgressCircle.style.strokeDashoffset = 138;
+}
+
+function renderDebugCanvas() {
+ctx.clearRect(0, 0, canvas.width, canvas.height);
+if (video.readyState >= 2) {
+const vw = video.videoWidth || 640, vh = video.videoHeight || 480;
+const { x, y, w, h } = state.viewCrop;
+ctx.save(); ctx.translate(canvas.width, 0); ctx.scale(-1, 1);
+ctx.drawImage(video, (1 - (x + w)) * vw, y * vh, w * vw, h * vh, 0, 0, canvas.width, canvas.height);
+ctx.restore();
+}
+if (!state.faceDetected) {
+ctx.fillStyle = "rgba(11, 15, 23, 0.55)"; ctx.fillRect(0, canvas.height - 38, canvas.width, 38);
+ctx.fillStyle = "#FACC15"; ctx.font = "bold 13px sans-serif";
+ctx.fillText("Suche Gesicht im Kamerabild...", 14, canvas.height - 14); return;
+}
+if (state.showFullMesh && state.allLandmarksNorm) {
+const lm = state.allLandmarksNorm;
+for (let i = 0; i < lm.length; i += 2) {
+const pt = normViewToCanvas(1 - lm[i].x, lm[i].y);
+ctx.fillStyle = isIrisLandmarkIndex(i) ? "rgba(148, 163, 184, 0.35)" : "rgba(56, 189, 248, 0.35)";
+ctx.fillRect(pt.cx - 1, pt.cy - 1, 2, 2);
+}
+}
+state.keyLandmarks.forEach(kp => {
+const pt = normViewToCanvas(kp.x, kp.y);
+ctx.beginPath(); ctx.arc(pt.cx, pt.cy, 4.5, 0, Math.PI * 2);
+ctx.fillStyle = kp.color; ctx.fill(); ctx.strokeStyle = "#0B0F17"; ctx.lineWidth = 1.3; ctx.stroke();
+});
+}
+
+/* === 5. AUDIO / TTS === */
+function speakGerman(text) {
+if (state.dryRun) return;
+if ("speechSynthesis" in window) {
+window.speechSynthesis.cancel();
+const utt = new SpeechSynthesisUtterance(text); utt.lang = "de-DE"; utt.rate = 0.95;
+window.speechSynthesis.speak(utt);
+}
+}
+
+function triggerTarget(hitTarget, now, source = "2×-Blinzeln") {
+state.hitCounter++;
+const label = hitTarget.dataset.label || "Ziel";
+const speakText = hitTarget.dataset.speak || label;
+const submenu = hitTarget.dataset.submenu || "";
+const action = hitTarget.dataset.action || "";
+hitTarget.classList.add("gaze-triggered");
+setTimeout(() => hitTarget.classList.remove("gaze-triggered"), 600);
+if (action === "back") { renderMenu("main"); logEvent(`Zurück ins Hauptmenü (${source}).`); return; }
+if (submenu) { renderMenu(submenu); logEvent(`Untermenü „${label}“ geöffnet (${source}).`); return; }
+const banner = document.getElementById("selectedBanner");
+document.getElementById("selectedBannerText").textContent = `Gemeldet: ${label}`;
+banner.classList.add("visible");
+speakGerman(speakText);
+logEvent(`AUSGELÖST (#${state.hitCounter} / ${source}): „${label}“`);
+state.hoverStart = now + 450; gazeProgressCircle.style.strokeDashoffset = 138;
+}
+
+function updateCursorAndDwell(now) {
+gazeCursor.style.left = `${state.gazeX}px`; gazeCursor.style.top = `${state.gazeY}px`;
+let hitTarget = null;
+document.querySelectorAll(".gaze-target").forEach(el => {
+const rect = el.getBoundingClientRect();
+if (rect.width > 0 && rect.height > 0 && state.gazeX >= rect.left && state.gazeX <= rect.right && state.gazeY >= rect.top && state.gazeY <= rect.bottom) {
+hitTarget = el;
+}
+});
+if (hitTarget !== state.hoveredEl) {
+if (state.hoveredEl) state.hoveredEl.classList.remove("gaze-hover");
+state.hoveredEl = hitTarget; state.hoverStart = (state.dwellEnabled && hitTarget) ? now : null;
+state.blinkCount = 0; BlinkUI.reset(); gazeProgressCircle.style.strokeDashoffset = 138;
+if (hitTarget) hitTarget.classList.add("gaze-hover");
+} else if (hitTarget && state.dwellEnabled) {
+if (!state.hoverStart) state.hoverStart = now;
+const progress = Math.min(1, (now - state.hoverStart) / state.dwellDuration);
+gazeProgressCircle.style.strokeDashoffset = 138 * (1 - progress);
+if (progress >= 1) triggerTarget(hitTarget, now, "Dwell");
+} else {
+gazeProgressCircle.style.strokeDashoffset = 138;
+}
+}
+
+let fpsFrames = 0, fpsLastTime = performance.now();
+function processFrame(now) {
+if (!state.running) return;
+if (state.mpReady && state.faceLandmarker && video.readyState >= 2) {
+if (video.currentTime !== state.lastVideoTime) {
+state.lastVideoTime = video.currentTime;
+const results = state.faceLandmarker.detectForVideo(video, now);
+processMediaPipeResults(results, now);
+}
+}
+updateViewCrop(); renderDebugCanvas(); updateCursorAndDwell(now);
+fpsFrames++;
+if (now - fpsLastTime >= 1000) {
+document.getElementById("fpsCounter").textContent = `${fpsFrames} FPS`;
+fpsFrames = 0; fpsLastTime = now;
+}
+requestAnimationFrame(processFrame);
+}
+
+/* === 6. RESET & STORAGE === */
+function captureNeutralZeroPoint() {
+state.neutralYawDeg = state.currentYawDeg; state.neutralPitchDeg = state.currentPitchDeg;
+state.neutralShiftX = state.currentShiftX; state.neutralShiftY = state.currentShiftY;
+state.hasNeutralPose = true;
+state.gazeX = window.innerWidth / 2; state.gazeY = window.innerHeight / 2;
+filterX.reset(); filterY.reset();
+}
+
+function resetSessionState() {
+if (!confirm("Sitzung wirklich zurücksetzen und alle temporären Auswahlmeldungen löschen?")) return;
+state.hitCounter = 0; state.hoveredEl = null; state.hoverStart = null; state.blinkCount = 0;
+state.blinkCursorHoldUntil = 0; state.blinkHoldStartTime = 0;
+state.dwellEnabled = false;
+const btnDwell = document.getElementById("btnDwellToggle");
+btnDwell.textContent = "Dwell-Klick: AUS";
+btnDwell.classList.remove("active-toggle");
+document.getElementById("selectionHintText").textContent = "Auswahl per 2×-Blinzeln (Dwell: AUS)";
+state.blinkWindowMs = APP_META.defaultBlinkWindowMs;
+localStorage.removeItem(STORAGE_KEY_BLINK_WINDOW);
+document.getElementById("sliderBlinkWindow").value = String(APP_META.defaultBlinkWindowMs);
+document.getElementById("valBlinkWindow").textContent = `${APP_META.defaultBlinkWindowMs} ms`;
+BlinkUI.reset(); gazeProgressCircle.style.strokeDashoffset = 138;
+document.getElementById("selectedBanner").classList.remove("visible");
+renderMenu("main"); captureNeutralZeroPoint();
+logEvent("Sitzung zurückgesetzt, Dwell auf AUS und Nullpunkt neu zentriert.");
+}
+
+// Event-Listener
+document.getElementById("btnStartCamera").addEventListener("click", () => startCamera(cameraSelect.value || null));
+cameraSelect.addEventListener("change", () => { if (state.running && cameraSelect.value) startCamera(cameraSelect.value); });
+document.getElementById("btnCenterHead").addEventListener("click", () => { captureNeutralZeroPoint(); logEvent("Nullpunkt zentriert."); });
+document.getElementById("btnCenterHeadSecondary").addEventListener("click", () => { captureNeutralZeroPoint(); logEvent("Nullpunkt zentriert."); });
+document.getElementById("btnResetSession").addEventListener("click", resetSessionState);
+document.getElementById("btnQuickBackMain").addEventListener("click", () => renderMenu("main"));
+document.getElementById("btnClearBanner").addEventListener("click", () => document.getElementById("selectedBanner").classList.remove("visible"));
+
+document.getElementById("btnMicroPreset").addEventListener("click", (e) => {
+state.microMode = !state.microMode;
+state.headGain = state.microMode ? 32.0 : 18.5;
+document.getElementById("sliderHeadGain").value = String(state.headGain);
+document.getElementById("valHeadGain").textContent = `${state.headGain.toFixed(1)}x`;
+e.target.textContent = state.microMode ? "Mikro-Modus: AN" : "Mikro-Modus: AUS";
+e.target.classList.toggle("active-toggle", state.microMode);
+});
+document.getElementById("btnBlinkToggle").addEventListener("click", (e) => {
+state.blinkConfirmEnabled = !state.blinkConfirmEnabled;
+e.target.textContent = state.blinkConfirmEnabled ? "2×-Blinzeln: AN" : "2×-Blinzeln: AUS";
+e.target.classList.toggle("active-toggle", state.blinkConfirmEnabled);
+if (!state.blinkConfirmEnabled) { state.blinkCount = 0; BlinkUI.reset(); }
+});
+document.getElementById("btnDwellToggle").addEventListener("click", (e) => {
+state.dwellEnabled = !state.dwellEnabled;
+e.target.textContent = state.dwellEnabled ? "Dwell-Klick: AN" : "Dwell-Klick: AUS";
+e.target.classList.toggle("active-toggle", state.dwellEnabled);
+state.hoverStart = (state.dwellEnabled && state.hoveredEl) ? performance.now() : null;
+if (!state.dwellEnabled) gazeProgressCircle.style.strokeDashoffset = 138;
+document.getElementById("selectionHintText").textContent = state.dwellEnabled
+? "Auswahl per 2×-Blinzeln oder Verweildauer (Dwell: AN)"
+: "Auswahl per 2×-Blinzeln (Dwell: AUS)";
+logEvent(`Dwell-Funktion ${state.dwellEnabled ? "aktiviert" : "deaktiviert"}.`);
+});
+document.getElementById("btnDryRunToggle").addEventListener("click", (e) => {
+state.dryRun = !state.dryRun;
+e.target.textContent = state.dryRun ? "Test-Modus: AN" : "Test-Modus: AUS (TTS)";
+e.target.classList.toggle("active-toggle", state.dryRun);
+document.getElementById("modeBadge").textContent = state.dryRun ? "Dry-Run: Nur visuelles Feedback" : "Live-Modus: Sprachausgabe aktiv";
+});
+document.getElementById("btnToggleMesh").addEventListener("click", (e) => {
+state.showFullMesh = !state.showFullMesh;
+e.target.textContent = state.showFullMesh ? "478-Mesh Overlay: AN" : "478-Mesh Overlay: AUS";
+e.target.classList.toggle("active-toggle", state.showFullMesh);
+});
+document.getElementById("btnPoseMixMode").addEventListener("click", (e) => {
+state.poseMode = state.poseMode === "rigidSkull" ? "anglesOnly" : "rigidSkull";
+e.target.textContent = state.poseMode === "rigidSkull" ? "Pose-Modus: Rigider Schädel" : "Pose-Modus: Reiner Schädel-Winkel";
+captureNeutralZeroPoint();
+});
+document.getElementById("btnAutoDriftToggle").addEventListener("click", (e) => {
+state.autoDriftComp = !state.autoDriftComp;
+e.target.textContent = state.autoDriftComp ? "Auto-Kissen-Drift: AN" : "Auto-Kissen-Drift: AUS";
+e.target.classList.toggle("active-toggle", state.autoDriftComp);
+});
+document.querySelectorAll(".matrix-cell").forEach(el => {
+el.addEventListener("click", () => triggerTarget(el, performance.now(), "Touch/Klick"));
+});
+
+document.getElementById("sliderZoomLevel").addEventListener("input", (e) => {
+state.zoomLevel = parseFloat(e.target.value);
+document.getElementById("valZoomLevel").textContent = state.zoomLevel <= 1.01 ? "1.0x (Vollbild)" : `${state.zoomLevel.toFixed(1)}x`;
+});
+document.getElementById("sliderHeadGain").addEventListener("input", (e) => {
+state.headGain = parseFloat(e.target.value);
+document.getElementById("valHeadGain").textContent = `${state.headGain.toFixed(1)}x`;
+});
+document.getElementById("sliderAccelCurve").addEventListener("input", (e) => {
+state.accelCurve = parseFloat(e.target.value);
+document.getElementById("valAccelCurve").textContent = `${state.accelCurve.toFixed(2)}x`;
+});
+document.getElementById("sliderPitchBoost").addEventListener("input", (e) => {
+state.pitchBoost = parseFloat(e.target.value);
+document.getElementById("valPitchBoost").textContent = `${state.pitchBoost.toFixed(2)}x`;
+});
+document.getElementById("sliderStabilize").addEventListener("input", (e) => {
+state.stabilize = parseFloat(e.target.value);
+document.getElementById("valStabilize").textContent = state.stabilize.toFixed(2);
+updateFilterParams();
+});
+document.getElementById("sliderPoseDeadzone").addEventListener("input", (e) => {
+state.poseDeadzone = parseFloat(e.target.value);
+document.getElementById("valPoseDeadzone").textContent = `${state.poseDeadzone.toFixed(1)} px`;
+});
+document.getElementById("sliderDwell").addEventListener("input", (e) => {
+state.dwellDuration = parseInt(e.target.value, 10);
+document.getElementById("valDwell").textContent = `${state.dwellDuration} ms`;
+});
+
+const blinkWindowSlider = document.getElementById("sliderBlinkWindow");
+const blinkWindowVal = document.getElementById("valBlinkWindow");
+blinkWindowSlider.value = String(state.blinkWindowMs);
+blinkWindowVal.textContent = `${state.blinkWindowMs} ms`;
+blinkWindowSlider.addEventListener("input", (e) => {
+state.blinkWindowMs = parseInt(e.target.value, 10);
+blinkWindowVal.textContent = `${state.blinkWindowMs} ms`;
+localStorage.setItem(STORAGE_KEY_BLINK_WINDOW, String(state.blinkWindowMs));
+});
+
+renderMenu("main");
+populateCameraList();
+initMediaPipeFaceLandmarker();
+</script>
+</body>
+</html>
