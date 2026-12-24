@@ -621,6 +621,66 @@ body.night-soft-mode .comm-tile.back-tile {
 body.night-soft-mode .comm-tile.gaze-hover { background: #2B1F16 !important; }
 .comm-tile.occlusion-paused { border-style: dashed !important; opacity: 0.88; }
 .comm-tile.gaze-triggered { border-color: var(--accent-ok) !important; background: rgba(34, 197, 94, 0.25) !important; }
+.tile-progress-bar {
+  position: absolute; left: 8px; right: 8px; bottom: 6px; height: 7px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14); overflow: hidden; opacity: 0; pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.comm-tile.has-progress .tile-progress-bar,
+.quick-dyspnea-btn.has-progress .tile-progress-bar { opacity: 1; }
+.tile-progress-fill {
+  width: 100%; height: 100%; background: var(--accent-ok);
+  transform-origin: left center; transform: scaleX(0);
+}
+.quick-dyspnea-btn { position: relative; }
+
+/* === KONTEXT-UMSCHALTER, LIVE-FRAGE & AUTO-SCANNING === */
+.partner-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.partner-pill {
+  min-height: 52px; padding: 6px 8px; border-radius: 12px;
+  border: 2px solid var(--border-subtle); background: var(--bg-surface-elevated); color: var(--text-primary);
+  font-size: 0.84rem; font-weight: 800; text-align: center;
+}
+.partner-pill.active { border-color: var(--accent-info); background: rgba(56, 189, 248, 0.20); color: #E0F2FE; }
+.live-q-banner {
+  display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  padding: 10px 14px; margin-bottom: 10px; border-radius: var(--radius-md);
+  background: rgba(56, 189, 248, 0.14); border: 2px solid var(--accent-info); color: var(--text-primary);
+}
+.live-q-banner.open { display: flex; }
+.live-q-title { font-size: 1.05rem; font-weight: 800; }
+.live-q-modal-card {
+  width: 100%; max-width: 500px; background: var(--bg-surface);
+  border: 2px solid var(--accent-info); border-radius: 20px; padding: 18px;
+  display: flex; flex-direction: column; gap: 10px; max-height: 92vh; overflow-y: auto;
+}
+.live-q-modal-card input[type="text"] {
+  width: 100%; min-height: 46px; padding: 8px 12px; border-radius: 10px;
+  border: 2px solid var(--border-subtle); background: var(--bg-primary); color: var(--text-primary);
+  font-size: 0.94rem; font-family: var(--font-sans); user-select: text;
+}
+.live-q-modal-card input[type="text"]:focus { outline: none; border-color: var(--accent-info); }
+.live-q-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.live-q-presets button { min-height: 40px; padding: 5px 10px; font-size: 0.78rem; }
+.scan-hud-bar {
+  display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  padding: 8px 12px; margin-bottom: 8px; border-radius: var(--radius-md);
+  background: rgba(34, 197, 94, 0.14); border: 2px solid var(--accent-ok); color: var(--text-primary);
+}
+.scan-hud-bar.visible { display: flex; }
+.scan-trigger-pad {
+  display: none; width: 100%; min-height: 68px; margin-top: 10px; padding: 12px 16px;
+  border-radius: 16px; border: 3px solid var(--accent-ok);
+  background: rgba(34, 197, 94, 0.22); color: #DCFCE7;
+  font-size: 1.15rem; font-weight: 800; align-items: center; justify-content: center; gap: 10px;
+}
+.scan-trigger-pad.visible { display: flex; }
+.patient-grid.live-q-grid-2 { grid-template-columns: repeat(2, 1fr) !important; gap: 16px; }
+.patient-grid.live-q-grid-2 .comm-tile { min-height: 200px; }
+.patient-grid.live-q-grid-2 .comm-tile .label { font-size: 1.55rem; }
+.patient-grid.live-q-grid-4 { grid-template-columns: repeat(2, 1fr) !important; gap: 14px; }
+.patient-grid.live-q-grid-4 .comm-tile { min-height: 150px; }
+.patient-grid.live-q-grid-4 .comm-tile .label { font-size: 1.28rem; }
 
 .selected-banner {
   display: none; margin-top: 12px; padding: 10px 14px; border-radius: var(--radius-md);
@@ -810,6 +870,18 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
     </div>
     <div class="drawer-lang-section">
       <div class="drawer-lang-title">
+        <span>Gesprächspartner &amp; Live-Frage</span>
+        <strong id="drawerPartnerCurrent">Pflege</strong>
+      </div>
+      <div class="partner-pills" id="drawerPartnerPills" role="group" aria-label="Gesprächspartner wählen">
+        <button type="button" class="partner-pill active" data-partner="care">Pflege</button>
+        <button type="button" class="partner-pill" data-partner="doctor">Arzt / Visite</button>
+        <button type="button" class="partner-pill" data-partner="family">Angehörige</button>
+      </div>
+      <button type="button" id="btnDrawerLiveQuestion" class="info-toggle" style="width:100%; min-height:48px; margin-top:4px; font-weight:700;">💬 Eigene Frage stellen (2–4 Antworten, RAM-only)</button>
+    </div>
+    <div class="drawer-lang-section">
+      <div class="drawer-lang-title">
         <span>Patienten-Sprache</span>
         <strong id="drawerLangCurrent">DE – Deutsch (Standard)</strong>
       </div>
@@ -819,13 +891,14 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
       <button type="button" id="btnDrawerCamToggle">Kamera starten</button>
       <button type="button" id="btnDrawerPauseToggle">Eingabe pausieren</button>
       <button type="button" id="btnDrawerModeToggle">Steuerung: Freier Fokus</button>
+      <button type="button" id="btnDrawerTriggerToggle">Auswahl: 2×-Blinzeln</button>
       <button type="button" id="btnDrawerAudioToggle" class="active-toggle">Ton / TTS: AN</button>
       <button type="button" id="btnDrawerReadLastThree">Letzte 3 vorlesen</button>
       <button type="button" id="btnDrawerNightToggle">Nacht-Sanftmodus</button>
       <button type="button" id="btnDrawerOnboarding" class="info-toggle">10s-Demo zeigen</button>
       <button type="button" id="btnDrawerOrientLock">Ausrichtung sperren</button>
       <button type="button" id="btnDrawerExitClean" class="info-toggle">🛠 Prototyp / Debug-Ansicht</button>
-      <button type="button" id="btnDrawerReset" class="danger-btn">Patientenwechsel-Reset</button>
+      <button type="button" id="btnDrawerReset" class="danger-btn" style="grid-column: span 2;">Patientenwechsel-Reset</button>
     </div>
   </div>
 </div>
@@ -937,6 +1010,31 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
   </div>
 </div>
 
+<!-- Live-Frage-Modal (RAM-only für Pflege, Ärzte & Angehörige) -->
+<div id="liveQuestionModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="liveQModalTitle">
+  <div class="live-q-modal-card">
+    <div class="drawer-header">
+      <h3 id="liveQModalTitle">💬 Eigene Frage stellen (RAM-only)</h3>
+      <button type="button" id="btnCloseLiveQModal" style="min-height:44px; padding:6px 12px;">Schließen</button>
+    </div>
+    <p style="font-size:0.82rem; color:var(--text-secondary);">Frage und 2–4 Antworten eintippen – wird nicht gespeichert und sofort beim Patienten angezeigt.</p>
+    <div class="live-q-presets">
+      <button type="button" class="live-q-preset-btn" data-q="Verstehst du mich gut?" data-a1="Ja, gut" data-a2="Bitte langsamer" data-a3="" data-a4="">Vorlage: Verständnis</button>
+      <button type="button" class="live-q-preset-btn" data-q="Was sollen wir zuerst tun?" data-a1="Schmerzmittel" data-a2="Umlagern" data-a3="Absaugen" data-a4="Kurz warten">Vorlage: Pflege/Arzt</button>
+      <button type="button" class="live-q-preset-btn" data-q="Was möchtest du jetzt?" data-a1="Bleib bitte hier" data-a2="Ich brauche Ruhe" data-a3="Familie anrufen" data-a4="">Vorlage: Angehörige</button>
+    </div>
+    <input type="text" id="liveQInputQuestion" placeholder="Kurze Frage (optional, z. B. Was möchtest du zuerst?)" maxlength="120" />
+    <input type="text" id="liveQInputOpt1" placeholder="Antwort 1 (Pflicht)" maxlength="60" />
+    <input type="text" id="liveQInputOpt2" placeholder="Antwort 2 (Pflicht)" maxlength="60" />
+    <input type="text" id="liveQInputOpt3" placeholder="Antwort 3 (optional)" maxlength="60" />
+    <input type="text" id="liveQInputOpt4" placeholder="Antwort 4 (optional)" maxlength="60" />
+    <div class="modal-actions">
+      <button type="button" id="btnClearLiveQ">Felder leeren</button>
+      <button type="button" id="btnStartLiveQ" class="primary">Dem Patienten zeigen</button>
+    </div>
+  </div>
+</div>
+
 <!-- Prototyp-Helfer: Icon-Prüfgalerie (Zero-Text & Ohne-Brille-Test) -->
 <div id="iconGalleryModal" class="icon-gallery-backdrop" role="dialog" aria-modal="true" aria-labelledby="iconGalleryTitle">
   <div class="icon-gallery-sheet">
@@ -964,6 +1062,15 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
       <label for="langSelect" style="font-size:0.8rem; color:var(--text-secondary); font-weight:600;">Sprache:</label>
       <select id="langSelect" aria-label="Sprache der Patienten-Kacheln wählen"></select>
     </div>
+    <div class="lang-select-wrap">
+      <label for="partnerSelect" style="font-size:0.8rem; color:var(--text-secondary); font-weight:600;">Kontext:</label>
+      <select id="partnerSelect" aria-label="Gesprächspartner wählen">
+        <option value="care">Pflege</option>
+        <option value="doctor">Arzt / Visite</option>
+        <option value="family">Angehörige</option>
+      </select>
+    </div>
+    <button type="button" id="btnLiveQuestionHeader" class="info-toggle" title="Eigene Frage mit 2–4 Antworten direkt am Bett anzeigen (RAM-only)">💬 Live-Frage</button>
     <button type="button" class="primary" id="btnStartCamera">Kamera starten</button>
     <button type="button" id="btnManualPauseHeader" title="Eingabe beim Umdrehen oder Weiterreichen kurz pausieren">Pause: AUS</button>
     <button type="button" class="dev-only-control" id="btnDelegateToggle" title="Zwischen GPU und CPU umschalten">Engine: GPU</button>
@@ -1038,6 +1145,16 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
         </button>
       </div>
 
+      <div class="live-q-banner" id="liveQBanner">
+        <span class="live-q-title" id="liveQBannerTitle">Frage</span>
+        <button type="button" id="btnExitLiveQ" style="min-height:44px; padding:6px 14px; font-weight:700;">← Beenden</button>
+      </div>
+
+      <div class="scan-hud-bar" id="scanHudBar" aria-live="polite">
+        <strong style="font-size:0.88rem;">Auto-Scanning aktiv: 1 Signal genügt (Tippen, Leertaste, 1× Blinzeln/Augenbraue)</strong>
+        <button type="button" id="btnExitScanMode" style="min-height:42px; padding:5px 12px; font-size:0.82rem;">Scanning beenden</button>
+      </div>
+
       <div class="step-hud-bar" id="stepHudBar" aria-live="polite">
         <div class="step-hud-status">
           <span>Steuerkreuz:</span>
@@ -1076,6 +1193,10 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
       </button>
 
       <div class="patient-grid" id="dynamicCommGrid"></div>
+
+      <button type="button" id="btnScanFullTrigger" class="scan-trigger-pad" aria-label="Markierte Kachel jetzt auswählen">
+        <span>✓ HIER TIPPEN = MARKIERTE KACHEL WÄHLEN</span>
+      </button>
 
       <div class="selected-banner" id="selectedBanner">
         <span id="selectedBannerText">Letzte Auswahl: –</span>
@@ -1121,7 +1242,8 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
         <button type="button" id="btnPoseMixMode" class="active-toggle">Tracking: 4-Pkt 2D (Streng)</button>
         <button type="button" id="btnHighpassToggle" class="active-toggle">Relativ-Hochpass: AN</button>
         <button type="button" id="btnAutoDriftToggle" class="active-toggle">Auto-Kissen-Drift: AN</button>
-        <button type="button" id="btnCenterHeadSecondary" class="warn-toggle" style="grid-column: span 2;">Nullpunkt jetzt setzen</button>
+        <button type="button" id="btnRollCompToggle" class="active-toggle">Roll-Ausgleich: AN</button>
+        <button type="button" id="btnCenterHeadSecondary" class="warn-toggle">Nullpunkt jetzt setzen</button>
       </div>
       <div style="margin-top:6px; display:grid; grid-template-columns:1fr 1fr; gap:6px;">
         <button type="button" id="btnExportEval" class="info-toggle" style="min-height:44px; font-size:0.78rem;">Evaluations-Export (JSON)</button>
@@ -1207,6 +1329,14 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
           <div class="slider-row-top"><span>2×-Blinzel-Zeitfenster (ms)</span><strong id="valBlinkWindow">1100 ms</strong></div>
           <input type="range" id="sliderBlinkWindow" min="600" max="1800" step="50" value="1100" />
         </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Langes Blinzeln / Slow-Blink (ms)</span><strong id="valSlowBlink">700 ms</strong></div>
+          <input type="range" id="sliderSlowBlink" min="450" max="1200" step="50" value="700" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Auto-Scanning Takt (ms)</span><strong id="valScanInterval">2200 ms</strong></div>
+          <input type="range" id="sliderScanInterval" min="1200" max="4500" step="100" value="2200" />
+        </div>
       </div>
       <div style="margin-top:8px;">
         <div style="font-size:0.74rem; color:var(--text-secondary); margin-bottom:4px;">System- &amp; MediaPipe-Protokoll (letzte 40 Einträge):</div>
@@ -1257,6 +1387,10 @@ const APP_META = {
   stillAngleStepThreshold: 0.14,
   defaultDwellDurationMs: 1600,
   defaultBlinkWindowMs: 1100,
+  defaultSlowBlinkMs: 700,
+  defaultScanIntervalMs: 2200,
+  eyebrowThreshold: 0.42,
+  eyebrowHoldMs: 220,
   blinkActiveThreshold: 0.45,
   transitionLockMs: 300,
   stepHoldConfirmMs: 120,
@@ -1290,7 +1424,9 @@ const I18N = {
       comfort: { title: "Lagerung & Komfort", items: [["Kopf höher", "Bitte das Kopfteil höher stellen."], ["Kopf tiefer", "Bitte das Kopfteil tiefer stellen."], ["Zur Seite drehen", "Bitte drehen Sie mich zur Seite."], ["Mir ist kalt", "Mir ist kalt, bitte eine Decke."], ["Mir ist warm", "Mir ist zu warm."], ["Zurück", "Zurück"]] },
       care: { title: "Pflege & Bedürfnisse", items: [["Mund befeuchten", "Mein Mund ist trocken, bitte befeuchten."], ["Durst", "Ich habe Durst."], ["Übelkeit", "Mir ist übel."], ["Stuhlgang / Urin", "Ich muss auf die Toilette oder die Pfanne."], ["Licht dimmen", "Bitte das Licht dimmen."], ["Zurück", "Zurück"]] },
       quick: { title: "Ja / Nein & Hilfe", items: [["JA", "Ja."], ["NEIN", "Nein."], ["Hilfe rufen", "Ich brauche bitte sofort Hilfe."], ["Nicht verstanden", "Ich habe das nicht verstanden."], ["Danke", "Vielen Dank."], ["Zurück", "Zurück"]] },
-      info: { title: "Angehörige & Info", items: [["Wann kommt Besuch?", "Wann kommt mein Besuch?"], ["Wie spät ist es?", "Wie spät ist es?"], ["Wo bin ich?", "Wo bin ich gerade?"], ["Telefon / Nachricht", "Können Sie meine Familie anrufen?"], ["Arzt sprechen", "Ich möchte bitte mit dem Arzt sprechen."], ["Zurück", "Zurück"]] }
+      info: { title: "Angehörige & Info", items: [["Wann kommt Besuch?", "Wann kommt mein Besuch?"], ["Wie spät ist es?", "Wie spät ist es?"], ["Wo bin ich?", "Wo bin ich gerade?"], ["Telefon / Nachricht", "Können Sie meine Familie anrufen?"], ["Arzt sprechen", "Ich möchte bitte mit dem Arzt sprechen."], ["Zurück", "Zurück"]] },
+      doctor: { title: "Arzt / Visite", items: [["Wie geht es weiter?", "Wie geht es jetzt weiter? Was ist der Plan?"], ["Wann kommt der Schlauch raus?", "Wann kann der Beatmungsschlauch entfernt werden?"], ["Schmerzmittel?", "Kann ich bitte Schmerzmittel bekommen?"], ["Ich habe Angst", "Ich habe Angst oder bin sehr unruhig."], ["Bitte langsamer erklären", "Bitte erklären Sie es mir langsamer und einfacher."], ["Pflege-Menü", "Pflege-Menü"]] },
+      family: { title: "Angehörige / Besuch", items: [["Schön, dass du da bist", "Ich freue mich sehr, dass du da bist."], ["Bleib bitte / Hand halten", "Bitte bleib noch hier und halte meine Hand."], ["Mir geht es ok", "Mir geht es den Umständen entsprechend gut."], ["Ich bin müde / kurz Ruhe", "Ich bin sehr müde und brauche kurz etwas Ruhe."], ["Ich liebe dich / euch", "Ich liebe dich. Ich liebe euch."], ["Pflege-Menü", "Pflege-Menü"]] }
     },
     triage: {
       yesno: [["JA", "Ja."], ["NEIN", "Nein."]],
@@ -1315,7 +1451,9 @@ const I18N = {
       comfort: { title: "Pozisyon & Konfor", items: [["Başı yükselt", "Lütfen yatağın başını yükseltin."], ["Başı indir", "Lütfen yatağın başını indirin."], ["Yana çevir", "Lütfen beni yana çevirin."], ["Üşüyorum", "Üşüyorum, lütfen battaniye verin."], ["Sıcakladım", "Çok sıcakladım."], ["Geri", "Geri"]] },
       care: { title: "Bakım & İhtiyaçlar", items: [["Ağzımı ıslat", "Ağzım kurudu, lütfen ıslatın."], ["Susadım", "Susadım."], ["Mide bulantısı", "Midem bulanıyor."], ["Tuvalet / Ördek", "Tuvalete ihtiyacım var."], ["Işığı kıs", "Lütfen ışığı kısın."], ["Geri", "Geri"]] },
       quick: { title: "Evet / Hayır & Yardım", items: [["EVET", "Evet."], ["HAYIR", "Hayır."], ["Yardım çağır", "Lütfen hemen yardıma ihtiyacım var."], ["Anlamadım", "Anlamadım."], ["Teşekkürler", "Çok teşekkür ederim."], ["Geri", "Geri"]] },
-      info: { title: "Aile & Bilgi", items: [["Ziyaretçi ne zaman?", "Ziyaretçim ne zaman gelecek?"], ["Saat kaç?", "Saat kaç?"], ["Neredeyim?", "Şu an neredeyim?"], ["Ailemi ara", "Ailemi arayabilir misiniz?"], ["Doktorla görüş", "Doktorla görüşmek istiyorum."], ["Geri", "Geri"]] }
+      info: { title: "Aile & Bilgi", items: [["Ziyaretçi ne zaman?", "Ziyaretçim ne zaman gelecek?"], ["Saat kaç?", "Saat kaç?"], ["Neredeyim?", "Şu an neredeyim?"], ["Ailemi ara", "Ailemi arayabilir misiniz?"], ["Doktorla görüş", "Doktorla görüşmek istiyorum."], ["Geri", "Geri"]] },
+      doctor: { title: "Doktor / Vizite", items: [["Bundan sonra ne olacak?", "Tedavi planı nedir, bundan sonra ne olacak?"], ["Tüp ne zaman çıkacak?", "Solunum tüpü ne zaman çıkarılacak?"], ["Ağrı kesici?", "Lütfen ağrı kesici alabilir miyim?"], ["Korkuyorum", "Korkuyorum veya çok huzursuzum."], ["Lütfen yavaş anlatın", "Lütfen daha yavaş ve basit anlatın."], ["Bakım Menüsü", "Bakım Menüsü"]] },
+      family: { title: "Aile / Ziyaret", items: [["Geldiğine çok sevindim", "Burada olmana çok sevindim."], ["Lütfen kal / Elimi tut", "Lütfen biraz daha kal ve elimi tut."], ["İyiyim", "Şartlara göre iyiyim."], ["Yorgunum / Dinlenmek istiyorum", "Çok yorgunum, biraz dinlenmeye ihtiyacım var."], ["Seni / Sizi seviyorum", "Seni seviyorum. Sizi seviyorum."], ["Bakım Menüsü", "Bakım Menüsü"]] }
     },
     triage: {
       yesno: [["EVET", "Evet."], ["HAYIR", "Hayır."]],
@@ -1340,7 +1478,9 @@ const I18N = {
       comfort: { title: "Положение и комфорт", items: [["Поднять голову", "Пожалуйста, поднимите изголовье."], ["Опустить голову", "Пожалуйста, опустите изголовье."], ["Повернуть на бок", "Пожалуйста, поверните меня на бок."], ["Мне холодно", "Мне холодно, нужно одеяло."], ["Мне жарко", "Мне слишком жарко."], ["Назад", "Назад"]] },
       care: { title: "Уход и нужды", items: [["Увлажнить рот", "Во рту сухо, пожалуйста, увлажните."], ["Жажда", "Я хочу пить."], ["Тошнота", "Меня тошнит."], ["Туалет / Судно", "Мне нужно в туалет."], ["Приглушить свет", "Пожалуйста, приглушите свет."], ["Назад", "Назад"]] },
       quick: { title: "Да / Нет и помощь", items: [["ДА", "Да."], ["НЕТ", "Нет."], ["Позвать помощь", "Мне срочно нужна помощь."], ["Не понял(а)", "Я не понял."], ["Спасибо", "Большое спасибо."], ["Назад", "Назад"]] },
-      info: { title: "Семья и инфо", items: [["Когда посетители?", "Когда придут посетители?"], ["Который час?", "Который сейчас час?"], ["Где я?", "Где я нахожусь?"], ["Позвонить семье", "Вы можете позвонить моей семье?"], ["Поговорить с врачом", "Я хочу поговорить с врачом."], ["Назад", "Назад"]] }
+      info: { title: "Семья и инфо", items: [["Когда посетители?", "Когда придут посетители?"], ["Который час?", "Который сейчас час?"], ["Где я?", "Где я нахожусь?"], ["Позвонить семье", "Вы можете позвонить моей семье?"], ["Поговорить с врачом", "Я хочу поговорить с врачом."], ["Назад", "Назад"]] },
+      doctor: { title: "Врач / Обход", items: [["Что будет дальше?", "Какой дальнейший план лечения?"], ["Когда уберут трубку?", "Когда можно будет убрать дыхательную трубку?"], ["Обезболивающее?", "Можно мне, пожалуйста, обезболивающее?"], ["Мне страшно", "Мне страшно или очень тревожно."], ["Объясните медленнее", "Пожалуйста, объясните медленнее и проще."], ["Меню ухода", "Меню ухода"]] },
+      family: { title: "Семья / Посещение", items: [["Рад(а), что ты здесь", "Я очень рад, что ты здесь."], ["Побудь рядом / Возьми за руку", "Пожалуйста, останься ещё и подержи меня за руку."], ["Со мной всё нормально", "В данных обстоятельствах мне неплохо."], ["Я устал(а) / Нужен отдых", "Я очень устал и мне нужен небольшой отдых."], ["Я люблю тебя / вас", "Я люблю тебя. Я вас люблю."], ["Меню ухода", "Меню ухода"]] }
     },
     triage: {
       yesno: [["ДА", "Да."], ["НЕТ", "Нет."]],
@@ -1365,7 +1505,9 @@ const I18N = {
       comfort: { title: "الوضعية والراحة", items: [["رفع الرأس", "يرجى رفع رأس السرير."], ["خفض الرأس", "يرجى خفض رأس السرير."], ["التقليب على الجانب", "يرجى تقليبي على الجانب."], ["أشعر بالبرد", "أشعر بالبرد، أريد بطانية."], ["أشعر بالحر", "أشعر بالحر الشديد."], ["رجوع", "رجوع"]] },
       care: { title: "العناية والاحتياجات", items: [["ترطيب الفم", "فمي جاف، يرجى ترطيبه."], ["عطش", "أشعر بالعطش."], ["غثيان", "أشعر بالغثيان."], ["حمام / قضاء حاجة", "أحتاج إلى قضاء الحاجة."], ["خفت الإضاءة", "يرجى خفت الإضاءة."], ["رجوع", "رجوع"]] },
       quick: { title: "نعم / لا ومساعدة", items: [["نعم", "نعم."], ["لا", "لا."], ["طلب مساعدة", "أحتاج إلى مساعدة فوراً."], ["لم أفهم", "لم أفهم ذلك."], ["شكراً", "شكراً جزيلاً."], ["رجوع", "رجوع"]] },
-      info: { title: "العائلة ومعلومات", items: [["متى الزيارة؟", "متى ستأتي الزيارة؟"], ["كم الساعة؟", "كم الساعة الآن؟"], ["أين أنا؟", "أين أنا الآن؟"], ["اتصال بالعائلة", "هل يمكنكم الاتصال بعائلتي؟"], ["التحدث مع الطبيب", "أريد التحدث مع الطبيب."], ["رجوع", "رجوع"]] }
+      info: { title: "العائلة ومعلومات", items: [["متى الزيارة؟", "متى ستأتي الزيارة؟"], ["كم الساعة؟", "كم الساعة الآن؟"], ["أين أنا؟", "أين أنا الآن؟"], ["اتصال بالعائلة", "هل يمكنكم الاتصال بعائلتي؟"], ["التحدث مع الطبيب", "أريد التحدث مع الطبيب."], ["رجوع", "رجوع"]] },
+      doctor: { title: "الطبيب / الجولة الطبية", items: [["ما هي الخطة القادمة؟", "ماذا سيحدث الآن؟ ما هي خطة العلاج؟"], ["متى يُزال الأنبوب؟", "متى يمكن إزالة أنبوب التنفس؟"], ["مسكّن للألم؟", "هل يمكنني الحصول على مسكّن للألم؟"], ["أشعر بالخوف", "أشعر بالخوف أو القلق الشديد."], ["اشرح ببطء من فضلك", "يرجى الشرح بشكل أبطأ وأبسط."], ["قائمة الرعاية", "قائمة الرعاية"]] },
+      family: { title: "العائلة / الزيارة", items: [["سعيد بوجودك", "أنا سعيد جداً بوجودك هنا."], ["ابقَ معي / أمسك يدي", "أرجوك ابقَ هنا وأمسك يدي."], ["أنا بخير", "حالتي جيدة نسبياً الآن."], ["أنا متعب / أحتاج للراحة", "أنا متعب جداً وأحتاج لبعض الراحة."], ["أحبك / أحبكم", "أحبك. أحبكم كثيراً."], ["قائمة الرعاية", "قائمة الرعاية"]] }
     },
     triage: {
       yesno: [["نعم", "نعم."], ["لا", "لا."]],
@@ -1390,7 +1532,9 @@ const I18N = {
       comfort: { title: "Pozycja i komfort", items: [["Głowa wyżej", "Proszę podnieść wezgłowie."], ["Głowa niżej", "Proszę obniżyć wezgłowie."], ["Obrót na bok", "Proszę obrócić mnie na bok."], ["Zimno mi", "Zimno mi, proszę o koc."], ["Gorąco mi", "Jest mi za gorąco."], ["Wstecz", "Wstecz"]] },
       care: { title: "Opieka i potrzeby", items: [["Zwilżyć usta", "Mam suche usta, proszę zwilżyć."], ["Pragnienie", "Chce mi się pić."], ["Mdłości", "Jest mi niedobrze."], ["Toaleta / Basen", "Muszę skorzystać z toalety."], ["Przyciemnić światło", "Proszę przyciemnić światło."], ["Wstecz", "Wstecz"]] },
       quick: { title: "Tak / Nie i pomoc", items: [["TAK", "Tak."], ["NIE", "Nie."], ["Wezwij pomoc", "Potrzebuję natychmiastowej pomocy."], ["Nie rozumiem", "Nie zrozumiałem."], ["Dziękuję", "Bardzo dziękuję."], ["Wstecz", "Wstecz"]] },
-      info: { title: "Rodzina i info", items: [["Kiedy odwiedziny?", "Kiedy przyjdą odwiedzający?"], ["Która godzina?", "Która jest godzina?"], ["Gdzie jestem?", "Gdzie teraz jestem?"], ["Zadzwoń do rodziny", "Czy mogą Państwo zadzwonić do rodziny?"], ["Rozmowa z lekarzem", "Chcę porozmawiać z lekarzem."], ["Wstecz", "Wstecz"]] }
+      info: { title: "Rodzina i info", items: [["Kiedy odwiedziny?", "Kiedy przyjdą odwiedzający?"], ["Która godzina?", "Która jest godzina?"], ["Gdzie jestem?", "Gdzie teraz jestem?"], ["Zadzwoń do rodziny", "Czy mogą Państwo zadzwonić do rodziny?"], ["Rozmowa z lekarzem", "Chcę porozmawiać z lekarzem."], ["Wstecz", "Wstecz"]] },
+      doctor: { title: "Lekarz / Wizyta", items: [["Co będzie dalej?", "Jaki jest dalszy plan leczenia?"], ["Kiedy wyjmą rurkę?", "Kiedy można będzie wyjąć rurkę oddechową?"], ["Środek przeciwbólowy?", "Czy mogę prosić o lek przeciwbólowy?"], ["Boję się", "Boję się lub czuję silny niepokój."], ["Proszę wolniej wyjaśnić", "Proszę wyjaśnić mi to wolniej i prościej."], ["Menu opieki", "Menu opieki"]] },
+      family: { title: "Rodzina / Odwiedziny", items: [["Cieszę się, że jesteś", "Bardzo się cieszę, że tu jesteś."], ["Zostań / Potrzymaj za rękę", "Proszę zostań jeszcze i potrzymaj mnie za rękę."], ["Czuję się w porządku", "Jak na te warunki czuję się dobrze."], ["Jestem zmęczony / Odpoczynek", "Jestem bardzo zmęczony i potrzebuję chwili odpoczynku."], ["Kocham Cię / Was", "Kocham Cię. Kocham Was."], ["Menu opieki", "Menu opieki"]] }
     },
     triage: {
       yesno: [["TAK", "Tak."], ["NIE", "Nie."]],
@@ -1415,7 +1559,9 @@ const I18N = {
       comfort: { title: "Положення і комфорт", items: [["Підняти голову", "Будь ласка, підніміть узголів'я."], ["Опустити голову", "Будь ласка, опустіть узголів'я."], ["Повернути на бік", "Будь ласка, поверніть мене на бік."], ["Мені холодно", "Мені холодно, потрібна ковдра."], ["Мені спекотно", "Мені занадто спекотно."], ["Назад", "Назад"]] },
       care: { title: "Догляд і потреби", items: [["Зволожити рот", "У роті сухо, будь ласка, зволожте."], ["Спрага", "Я хочу пити."], ["Нудота", "Мене нудить."], ["Туалет / Судно", "Мені потрібно в туалет."], ["Приглушити світло", "Будь ласка, приглушіть світло."], ["Назад", "Назад"]] },
       quick: { title: "Так / Ні і допомога", items: [["ТАК", "Так."], ["НІ", "Ні."], ["Покликати допомогу", "Мені терміново потрібна допомога."], ["Не зрозумів(ла)", "Я не зрозумів."], ["Дякую", "Дуже дякую."], ["Назад", "Назад"]] },
-      info: { title: "Сім'я та інфо", items: [["Коли відвідувачі?", "Коли прийдуть відвідувачі?"], ["Котра година?", "Котра зараз година?"], ["Де я?", "Де я зараз знаходжуся?"], ["Зателефонувати сім'ї", "Чи можете зателефонувати моїй сім'ї?"], ["Поговорити з лікарем", "Я хочу поговорити з лікарем."], ["Назад", "Назад"]] }
+      info: { title: "Сім'я та інфо", items: [["Коли відвідувачі?", "Коли прийдуть відвідувачі?"], ["Котра година?", "Котра зараз година?"], ["Де я?", "Де я зараз знаходжуся?"], ["Зателефонувати сім'ї", "Чи можете зателефонувати моїй сім'ї?"], ["Поговорити з лікарем", "Я хочу поговорити з лікарем."], ["Назад", "Назад"]] },
+      doctor: { title: "Лікар / Обхід", items: [["Що буде далі?", "Який подальший план лікування?"], ["Коли приберуть трубку?", "Коли можна буде прибрати дихальну трубку?"], ["Знеболювальне?", "Чи можу я отримати знеболювальне?"], ["Мені страшно", "Мені страшно або дуже тривожно."], ["Поясніть повільніше", "Будь ласка, поясніть повільніше та простіше."], ["Меню догляду", "Меню догляду"]] },
+      family: { title: "Сім'я / Відвідування", items: [["Радий(а), що ти тут", "Я дуже радий, що ти поруч."], ["Залишся / Потримай за руку", "Будь ласка, залишся ще і потримай мене за руку."], ["Зі мною все гаразд", "За цих обставин я почуваюся нормально."], ["Я втомився / Потрібен спокій", "Я дуже втомився і мені потрібен короткий відпочинок."], ["Я люблю тебе / вас", "Я люблю тебе. Я вас люблю."], ["Меню догляду", "Меню догляду"]] }
     },
     triage: {
       yesno: [["ТАК", "Так."], ["НІ", "Ні."]],
@@ -1526,7 +1672,30 @@ const ICONS = {
 
   charBurn: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5c5 7 12.5 13 12.5 23a12.5 12.5 0 1 1-25 0c0-5.8 3.2-11 6.5-14.5 1 3.5 3.2 5.4 4.8 5.4-1.2-5-.6-9.5 1.2-13.9z" fill="var(--accent-danger)" stroke="var(--accent-warn)" stroke-width="2.2" stroke-linejoin="round"/><path d="M24 38.5a5.5 5.5 0 0 0 5.5-5.5c0-3.2-2.2-5.5-5.5-8.5-3.3 3-5.5 5.3-5.5 8.5a5.5 5.5 0 0 0 5.5 5.5z" fill="var(--accent-gaze)"/></svg>`,
 
-  charTube: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><rect x="19" y="6" width="10" height="36" rx="5" fill="rgba(245,158,11,0.34)" stroke="var(--accent-warn)" stroke-width="2.8"/><path d="M5 24h11M11 18l5 6-5 6M43 24H32M37 18l-5 6 5 6" fill="none" stroke="var(--accent-danger)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  charTube: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><rect x="19" y="6" width="10" height="36" rx="5" fill="rgba(245,158,11,0.34)" stroke="var(--accent-warn)" stroke-width="2.8"/><path d="M5 24h11M11 18l5 6-5 6M43 24H32M37 18l-5 6 5 6" fill="none" stroke="var(--accent-danger)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+
+  /* === ARZT / VISITE & ANGEHÖRIGE === */
+  docPlan: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><rect x="9" y="8" width="30" height="34" rx="4" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.6"/><rect x="17" y="4" width="14" height="7" rx="2.5" fill="var(--accent-info)"/><path d="M15 20h10M15 28h8M15 35h12" stroke="var(--ico-base)" stroke-width="2.8" stroke-linecap="round"/><path d="M29 22l7 6-7 6" fill="none" stroke="var(--accent-ok)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+
+  docExtubate: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M16 38V21c0-3.5 2.5-6 6-6h8" fill="none" stroke="var(--accent-warn)" stroke-width="5" stroke-linecap="round"/><path d="M28 15h11M34 9l6 6-6 6" fill="none" stroke="var(--accent-ok)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="37" r="4.5" fill="var(--accent-info)"/></svg>`,
+
+  docMeds: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><g transform="rotate(-38 24 24)"><rect x="11" y="16" width="26" height="16" rx="8" fill="var(--ico-base)" stroke="var(--ico-base)" stroke-width="2"/><path d="M19 16h10a8 8 0 0 1 0 16H19V16z" fill="var(--accent-danger)"/><line x1="24" y1="16" x2="24" y2="32" stroke="var(--ico-dark)" stroke-width="2.2"/></g><path d="M35 9v7M31.5 12.5h7" stroke="var(--accent-ok)" stroke-width="3" stroke-linecap="round"/></svg>`,
+
+  anxiety: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="18" fill="rgba(245,158,11,0.26)" stroke="var(--accent-warn)" stroke-width="3"/><circle cx="17.5" cy="19.5" r="3" fill="var(--ico-base)"/><circle cx="30.5" cy="19.5" r="3" fill="var(--ico-base)"/><circle cx="17.5" cy="19.5" r="1.2" fill="var(--ico-dark)"/><circle cx="30.5" cy="19.5" r="1.2" fill="var(--ico-dark)"/><ellipse cx="24" cy="31.5" rx="5.5" ry="4" fill="var(--ico-dark)" stroke="var(--accent-warn)" stroke-width="2"/><path d="M36 9c0 2.8-2.4 4.2-2.4 6a2.4 2.4 0 0 0 4.8 0c0-1.8-2.4-3.2-2.4-6z" fill="var(--accent-info)"/></svg>`,
+
+  slowExplain: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M7 13a6 6 0 0 1 6-6h22a6 6 0 0 1 6 6v15a6 6 0 0 1-6 6H20l-8 7v-7h1a6 6 0 0 1-6-6V13z" fill="rgba(56,189,248,0.26)" stroke="var(--accent-info)" stroke-width="2.8" stroke-linejoin="round"/><rect x="17" y="14" width="4.5" height="13" rx="2" fill="var(--ico-base)"/><rect x="26.5" y="14" width="4.5" height="13" rx="2" fill="var(--ico-base)"/></svg>`,
+
+  welcomeSmile: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="18" fill="rgba(34,197,94,0.28)" stroke="var(--accent-ok)" stroke-width="3"/><circle cx="17.5" cy="19.5" r="2.7" fill="var(--ico-base)"/><circle cx="30.5" cy="19.5" r="2.7" fill="var(--ico-base)"/><path d="M15 26.5c2.5 5 5.6 7.2 9 7.2s6.5-2.2 9-7.2" fill="none" stroke="var(--accent-ok)" stroke-width="3.8" stroke-linecap="round"/></svg>`,
+
+  holdHand: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 14c0-3 3.4-4.8 5.5-2.2 2.1-2.6 5.5-.8 5.5 2.2 0 3.6-5.5 7.2-5.5 7.2S24 17.6 24 14z" fill="var(--accent-danger)"/><path d="M10 31c0-6 4-10 9-10h5c2 0 3.5 1.5 3.5 3.5S26 28 24 28h-4" fill="none" stroke="var(--ico-base)" stroke-width="3.6" stroke-linecap="round"/><path d="M38 31c0-5-3.5-8.5-8-8.5h-4M12 31h24a4 4 0 0 1 0 8H16a6 6 0 0 1-6-6v-2z" fill="rgba(56,189,248,0.30)" stroke="var(--accent-info)" stroke-width="2.8" stroke-linejoin="round"/></svg>`,
+
+  thumbOk: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><rect x="8" y="22" width="9" height="17" rx="3" fill="var(--accent-info)"/><path d="M17 23l6.5-12c1.4-2.4 5-1.4 5 1.4V20h8.2c2.5 0 4.3 2.3 3.7 4.8l-2.4 10.2c-.5 2.2-2.5 4-4.8 4H17V23z" fill="rgba(34,197,94,0.34)" stroke="var(--accent-ok)" stroke-width="2.8" stroke-linejoin="round"/></svg>`,
+
+  sleepRest: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M29 10a14 14 0 1 0 10 23.5A12 12 0 1 1 29 10z" fill="rgba(56,189,248,0.34)" stroke="var(--accent-info)" stroke-width="2.8" stroke-linejoin="round"/><path d="M29 11h8l-8 8h8M36 22h6l-6 6h6" fill="none" stroke="var(--accent-gaze)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+
+  loveHeart: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 41S8.5 31 6 20.5A10 10 0 0 1 24 13a10 10 0 0 1 18 7.5C39.5 31 24 41 24 41z" fill="var(--accent-danger)" stroke="#FCA5A5" stroke-width="2.4" stroke-linejoin="round"/></svg>`,
+
+  liveChoice: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="18" fill="rgba(56,189,248,0.24)" stroke="var(--accent-info)" stroke-width="3"/><path d="M16 24l5.5 5.5L33 18" fill="none" stroke="var(--ico-base)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 };
 
 const MENUS = {
@@ -1631,6 +1800,28 @@ const MENUS = {
       { label: "Arzt sprechen", speak: "Ich möchte bitte mit dem Arzt sprechen.", icon: "doctor", tone: "warn" },
       { label: "Zurück", icon: "backArrow", tone: "info", action: "back" }
     ]
+  },
+  doctor: {
+    title: "Arzt / Visite",
+    items: [
+      { label: "Wie geht es weiter?", speak: "Wie geht es jetzt weiter? Was ist der Plan?", icon: "docPlan", tone: "info" },
+      { label: "Wann kommt der Schlauch raus?", speak: "Wann kann der Beatmungsschlauch entfernt werden?", icon: "docExtubate", tone: "warn" },
+      { label: "Schmerzmittel?", speak: "Kann ich bitte Schmerzmittel bekommen?", icon: "docMeds", tone: "danger" },
+      { label: "Ich habe Angst", speak: "Ich habe Angst oder bin sehr unruhig.", icon: "anxiety", tone: "warn" },
+      { label: "Bitte langsamer erklären", speak: "Bitte erklären Sie es mir langsamer und einfacher.", icon: "slowExplain", tone: "info" },
+      { label: "Pflege-Menü", icon: "backArrow", tone: "info", action: "toCareContext" }
+    ]
+  },
+  family: {
+    title: "Angehörige / Besuch",
+    items: [
+      { label: "Schön, dass du da bist", speak: "Ich freue mich sehr, dass du da bist.", icon: "welcomeSmile", tone: "ok" },
+      { label: "Bleib bitte / Hand halten", speak: "Bitte bleib noch hier und halte meine Hand.", icon: "holdHand", tone: "info" },
+      { label: "Mir geht es ok", speak: "Mir geht es den Umständen entsprechend gut.", icon: "thumbOk", tone: "ok" },
+      { label: "Ich bin müde / kurz Ruhe", speak: "Ich bin sehr müde und brauche kurz etwas Ruhe.", icon: "sleepRest", tone: "neutral" },
+      { label: "Ich liebe dich / euch", speak: "Ich liebe dich. Ich liebe euch.", icon: "loveHeart", tone: "danger" },
+      { label: "Pflege-Menü", icon: "backArrow", tone: "info", action: "toCareContext" }
+    ]
   }
 };
 
@@ -1660,6 +1851,32 @@ const DOM = {
   reorientTime: document.getElementById("reorientTime"),
   reorientMsg: document.getElementById("reorientMsg"),
   langSelect: document.getElementById("langSelect"),
+  partnerSelect: document.getElementById("partnerSelect"),
+  btnLiveQuestionHeader: document.getElementById("btnLiveQuestionHeader"),
+  drawerPartnerPills: document.getElementById("drawerPartnerPills"),
+  drawerPartnerCurrent: document.getElementById("drawerPartnerCurrent"),
+  btnDrawerLiveQuestion: document.getElementById("btnDrawerLiveQuestion"),
+  btnDrawerTriggerToggle: document.getElementById("btnDrawerTriggerToggle"),
+  liveQuestionModal: document.getElementById("liveQuestionModal"),
+  btnCloseLiveQModal: document.getElementById("btnCloseLiveQModal"),
+  liveQInputQuestion: document.getElementById("liveQInputQuestion"),
+  liveQInputOpt1: document.getElementById("liveQInputOpt1"),
+  liveQInputOpt2: document.getElementById("liveQInputOpt2"),
+  liveQInputOpt3: document.getElementById("liveQInputOpt3"),
+  liveQInputOpt4: document.getElementById("liveQInputOpt4"),
+  btnClearLiveQ: document.getElementById("btnClearLiveQ"),
+  btnStartLiveQ: document.getElementById("btnStartLiveQ"),
+  liveQBanner: document.getElementById("liveQBanner"),
+  liveQBannerTitle: document.getElementById("liveQBannerTitle"),
+  btnExitLiveQ: document.getElementById("btnExitLiveQ"),
+  scanHudBar: document.getElementById("scanHudBar"),
+  btnExitScanMode: document.getElementById("btnExitScanMode"),
+  btnScanFullTrigger: document.getElementById("btnScanFullTrigger"),
+  btnRollCompToggle: document.getElementById("btnRollCompToggle"),
+  sliderSlowBlink: document.getElementById("sliderSlowBlink"),
+  valSlowBlink: document.getElementById("valSlowBlink"),
+  sliderScanInterval: document.getElementById("sliderScanInterval"),
+  valScanInterval: document.getElementById("valScanInterval"),
   drawerLangPills: document.getElementById("drawerLangPills"),
   drawerLangCurrent: document.getElementById("drawerLangCurrent"),
   quickDyspneaIcon: document.getElementById("quickDyspneaIcon"),
@@ -1806,6 +2023,17 @@ const ctx = DOM.canvas.getContext("2d", { alpha: false });
 
 const state = {
   lang: APP_META.defaultLang,
+  partnerContext: "care",
+  liveQuestion: null,
+  confirmTrigger: "doubleBlink",
+  slowBlinkMs: APP_META.defaultSlowBlinkMs,
+  slowBlinkSince: 0,
+  eyebrowUp: 0,
+  eyebrowSince: 0,
+  rollCompEnabled: true,
+  scanIntervalMs: APP_META.defaultScanIntervalMs,
+  scanTimerId: null,
+  scanIndex: -1,
   ttsUnlocked: false,
   stream: null, running: false, rafId: null, loopToken: 0,
   dryRun: APP_META.defaultDryRun, patientCleanMode: APP_META.defaultPatientCleanMode, nightSoftMode: false,
@@ -2037,7 +2265,130 @@ function isBlockingModalOpen() {
   return DOM.careDrawerModal.classList.contains("open")
     || DOM.onboardingModal.classList.contains("open")
     || DOM.resetConfirmModal.classList.contains("open")
-    || DOM.iconGalleryModal.classList.contains("open");
+    || DOM.iconGalleryModal.classList.contains("open")
+    || DOM.liveQuestionModal.classList.contains("open");
+}
+
+const PARTNER_LABELS = { care: "Pflege", doctor: "Arzt / Visite", family: "Angehörige" };
+const TRIGGER_ORDER = ["doubleBlink", "slowBlink", "eyebrow", "off"];
+const TRIGGER_LABELS = {
+  doubleBlink: "2×-Blinzeln",
+  slowBlink: "Langes Blinzeln",
+  eyebrow: "Augenbraue",
+  off: "AUS (Touch/Dwell)"
+};
+
+function setPartnerContext(ctxKey, silent = false) {
+  if (!PARTNER_LABELS[ctxKey]) return;
+  state.partnerContext = ctxKey;
+  state.liveQuestion = null;
+  state.triageMode = false;
+  state.activeMenu = ctxKey === "care" ? "main" : ctxKey;
+  if (DOM.partnerSelect) DOM.partnerSelect.value = ctxKey;
+  if (DOM.drawerPartnerCurrent) DOM.drawerPartnerCurrent.textContent = PARTNER_LABELS[ctxKey];
+  if (DOM.drawerPartnerPills) {
+    DOM.drawerPartnerPills.querySelectorAll(".partner-pill").forEach(b => b.classList.toggle("active", b.dataset.partner === ctxKey));
+  }
+  renderActiveGrid();
+  if (!silent) logEvent(`Gesprächspartner-Kontext gewechselt: ${PARTNER_LABELS[ctxKey]}.`);
+}
+
+function syncConfirmTriggerUI() {
+  const lbl = TRIGGER_LABELS[state.confirmTrigger] || TRIGGER_LABELS.doubleBlink;
+  state.blinkConfirmEnabled = state.confirmTrigger !== "off";
+  DOM.btnBlinkToggle.textContent = `Auswahl: ${lbl}`;
+  DOM.btnBlinkToggle.classList.toggle("active-toggle", state.confirmTrigger !== "off");
+  if (DOM.btnDrawerTriggerToggle) {
+    DOM.btnDrawerTriggerToggle.textContent = `Auswahl: ${lbl}`;
+    DOM.btnDrawerTriggerToggle.classList.toggle("active-toggle", state.confirmTrigger !== "off");
+  }
+  syncSelectionHint();
+}
+
+function cycleConfirmTrigger() {
+  const idx = TRIGGER_ORDER.indexOf(state.confirmTrigger);
+  state.confirmTrigger = TRIGGER_ORDER[(idx + 1) % TRIGGER_ORDER.length];
+  state.blinkCount = 0; state.slowBlinkSince = 0; state.eyebrowSince = 0;
+  BlinkUI.reset();
+  syncConfirmTriggerUI();
+  logEvent(`Bestätigungs-Trigger umgestellt auf: ${TRIGGER_LABELS[state.confirmTrigger]}.`);
+}
+
+function openLiveQuestionModal() {
+  closeCareDrawer();
+  clearPendingInputForModal();
+  DOM.liveQuestionModal.classList.add("open");
+}
+
+function closeLiveQuestionModal() {
+  DOM.liveQuestionModal.classList.remove("open");
+  state.rectsDirty = true;
+}
+
+function startLiveQuestionFromModal() {
+  const q = (DOM.liveQInputQuestion.value || "").trim();
+  const opts = [DOM.liveQInputOpt1.value, DOM.liveQInputOpt2.value, DOM.liveQInputOpt3.value, DOM.liveQInputOpt4.value]
+    .map(s => (s || "").trim())
+    .filter(Boolean);
+  if (opts.length < 2) {
+    DOM.liveQInputOpt1.focus();
+    return;
+  }
+  state.liveQuestion = { question: q || "Bitte auswählen:", options: opts };
+  state.triageMode = false;
+  closeLiveQuestionModal();
+  renderActiveGrid();
+  logEvent(`Live-Frage gestartet (${opts.length} Antwort-Kacheln, RAM-only).`);
+}
+
+function exitLiveQuestion() {
+  state.liveQuestion = null;
+  renderActiveGrid();
+}
+
+function stopAutoScanLoop() {
+  if (state.scanTimerId !== null) {
+    clearInterval(state.scanTimerId);
+    state.scanTimerId = null;
+  }
+}
+
+function stepAutoScanTarget() {
+  if (state.controlMode !== "scan" || state.manualPaused || isBlockingModalOpen() || state.occlusionPaused) return;
+  const now = performance.now();
+  if (state.confirmOverlayOpen) {
+    setFocusedTileDirectly(DOM.btnUndoLastSelection, now, false);
+    return;
+  }
+  if (state.rectsDirty) refreshTargetRects();
+  const list = state.cachedCommRects;
+  if (!list.length) return;
+  state.scanIndex = (state.scanIndex + 1) % list.length;
+  setFocusedTileDirectly(list[state.scanIndex].el, now, false);
+}
+
+function startAutoScanLoop() {
+  stopAutoScanLoop();
+  if (state.controlMode !== "scan") return;
+  state.scanIndex = -1;
+  requestAnimationFrame(() => {
+    refreshTargetRects();
+    stepAutoScanTarget();
+    state.scanTimerId = setInterval(stepAutoScanTarget, state.scanIntervalMs);
+  });
+}
+
+function triggerCurrentScanTarget(sourceLabel) {
+  if (state.controlMode !== "scan" || state.manualPaused || isBlockingModalOpen()) return;
+  unlockSpeechSynthesis();
+  const now = performance.now();
+  if (state.confirmOverlayOpen) {
+    undoLastSelection();
+    return;
+  }
+  if (state.hoveredEl) {
+    triggerTarget(state.hoveredEl, now, sourceLabel);
+  }
 }
 
 function openIconGallery() {
@@ -2115,9 +2466,14 @@ function syncCompactAndDrawerUI() {
   DOM.btnCompactTriage.classList.toggle("is-active", state.triageMode);
   DOM.btnCompactTriage.classList.toggle("is-warn", !state.triageMode);
 
-  const isStep = state.controlMode === "step";
-  DOM.btnDrawerModeToggle.textContent = isStep ? "Steuerung: Schritt-Modus" : "Steuerung: Freier Fokus";
-  DOM.btnDrawerModeToggle.classList.toggle("active-toggle", isStep);
+  const modeLabelMap = { free: "Freier Fokus", step: "Schritt-Modus", scan: "Auto-Scanning" };
+  DOM.btnDrawerModeToggle.textContent = `Steuerung: ${modeLabelMap[state.controlMode] || "Freier Fokus"}`;
+  DOM.btnDrawerModeToggle.classList.toggle("active-toggle", state.controlMode !== "free");
+  if (DOM.btnDrawerTriggerToggle) {
+    const tLbl = TRIGGER_LABELS[state.confirmTrigger] || TRIGGER_LABELS.doubleBlink;
+    DOM.btnDrawerTriggerToggle.textContent = `Auswahl: ${tLbl}`;
+    DOM.btnDrawerTriggerToggle.classList.toggle("active-toggle", state.confirmTrigger !== "off");
+  }
 
   const isLive = !state.dryRun;
   DOM.btnDrawerAudioToggle.textContent = isLive ? "Ton / TTS: AN" : "Ton / TTS: Stumm";
@@ -2269,12 +2625,15 @@ function syncSensitivityUI() {
 }
 
 function syncSelectionHint() {
-  if (state.controlMode === "step") {
-    DOM.selectionHintText.textContent = "Schritt-Modus aktiv: Auswahl per 2×-Blinzeln (Dwell pausiert)";
+  const trig = TRIGGER_LABELS[state.confirmTrigger] || "2×-Blinzeln";
+  if (state.controlMode === "scan") {
+    DOM.selectionHintText.textContent = `Auto-Scanning aktiv (${(state.scanIntervalMs / 1000).toFixed(1)} s): 1 Signal genügt (Tippen, Leertaste oder ${trig})`;
+  } else if (state.controlMode === "step") {
+    DOM.selectionHintText.textContent = `Schritt-Modus aktiv: Auswahl per ${trig} (Dwell pausiert)`;
   } else if (state.dwellEnabled) {
-    DOM.selectionHintText.textContent = "Auswahl per 2×-Blinzeln oder Verweildauer (Dwell: AN, 1× pro Besuch)";
+    DOM.selectionHintText.textContent = `Auswahl per ${trig} oder Verweildauer (Dwell: AN, 1× pro Besuch)`;
   } else {
-    DOM.selectionHintText.textContent = "Auswahl per 2×-Blinzeln (Dwell: AUS)";
+    DOM.selectionHintText.textContent = `Auswahl per ${trig} (Dwell: AUS)`;
   }
 }
 
@@ -2287,18 +2646,31 @@ function syncCursorVisibility() {
     state.lastRenderedGazeY = state.gazeY;
   }
   const hpTag = state.highpassEnabled ? `Hochpass ${state.highpassTauSec.toFixed(1)}s` : "Hochpass AUS";
-  DOM.teleControlMode.textContent = isFreeMode ? `Freier Fokus • ${hpTag}` : `Schritt-Modus • ${hpTag}`;
-  DOM.engineStatusSummary.textContent = isFreeMode
-    ? `Option A (Freier Fokus • ${hpTag} • Empf. ${state.headGain.toFixed(2)}×) • Reines 4-Pkt-2D`
-    : `Option B (Steuerkreuz • Ausl. ${state.stepThresholdDeg.toFixed(1)}° / ${hpTag}) • Reines 4-Pkt-2D`;
+  const rollTag = state.rollCompEnabled ? "Roll-Komp AN" : "Roll-Komp AUS";
+  if (state.controlMode === "scan") {
+    DOM.teleControlMode.textContent = `Auto-Scanning • ${(state.scanIntervalMs / 1000).toFixed(1)}s`;
+    DOM.engineStatusSummary.textContent = `Option C (Auto-Scanning • 1-Signal: Tippen / Taster / ${TRIGGER_LABELS[state.confirmTrigger]}) • Ohne Kamera nutzbar`;
+  } else if (isFreeMode) {
+    DOM.teleControlMode.textContent = `Freier Fokus • ${hpTag}`;
+    DOM.engineStatusSummary.textContent = `Option A (Freier Fokus • ${hpTag} • ${rollTag} • Empf. ${state.headGain.toFixed(2)}×) • 4-Pkt-2D`;
+  } else {
+    DOM.teleControlMode.textContent = `Schritt-Modus • ${hpTag}`;
+    DOM.engineStatusSummary.textContent = `Option B (Steuerkreuz • Ausl. ${state.stepThresholdDeg.toFixed(1)}° / ${hpTag} / ${rollTag}) • 4-Pkt-2D`;
+  }
 }
 
 function syncControlModeUI() {
   const isStep = state.controlMode === "step";
-  DOM.btnControlModeToggle.textContent = isStep ? "Steuerung: Schritt-Modus" : "Steuerung: Freier Fokus";
-  DOM.btnControlModeToggle.classList.toggle("active-toggle", isStep);
-  DOM.btnControlModeToggle.classList.toggle("info-toggle", !isStep);
+  const isScan = state.controlMode === "scan";
+  const labelMap = { free: "Freier Fokus", step: "Schritt-Modus", scan: "Auto-Scanning" };
+  DOM.btnControlModeToggle.textContent = `Steuerung: ${labelMap[state.controlMode] || "Freier Fokus"}`;
+  DOM.btnControlModeToggle.classList.toggle("active-toggle", isStep || isScan);
+  DOM.btnControlModeToggle.classList.toggle("info-toggle", !isStep && !isScan);
   DOM.stepHudBar.classList.toggle("visible", isStep);
+  if (DOM.scanHudBar) DOM.scanHudBar.classList.toggle("visible", isScan);
+  if (DOM.btnScanFullTrigger) DOM.btnScanFullTrigger.classList.toggle("visible", isScan);
+  if (isScan) startAutoScanLoop();
+  else stopAutoScanLoop();
   state.lastNeutralUiState = "";
   updateNeutralIndicatorVisuals(0, 0, performance.now());
   syncSelectionHint();
@@ -2445,6 +2817,21 @@ const BlinkUI = {
       if (tileEl) tileEl.classList.add("blink-confirmed");
       this.timerId = setTimeout(() => this.reset(), 650);
     }
+  },
+  setHoldProgress(ratio, labelText, tileEl = null) {
+    if (!this.hud) return;
+    clearTimeout(this.timerId);
+    if (this.activeTile && this.activeTile !== tileEl) this.activeTile.classList.remove("blink-step-1", "blink-confirmed");
+    this.activeTile = tileEl;
+    const clamped = Math.max(0, Math.min(1, ratio));
+    this.hud.className = "blink-hud is-visible state-one";
+    if (this.eyeIcon) this.eyeIcon.innerHTML = EYE_BLINK_SVG;
+    this.dot1.className = "blink-dot filled";
+    this.dot2.className = clamped >= 0.99 ? "blink-dot confirmed" : "blink-dot";
+    this.text.textContent = labelText;
+    if (tileEl) tileEl.classList.add("blink-step-1");
+    this.timerFill.style.transition = "none";
+    this.timerFill.style.transform = `scaleX(${clamped.toFixed(3)})`;
   },
   reset() {
     clearTimeout(this.timerId);
@@ -2699,13 +3086,91 @@ function softBlendNeutralTowardCurrent(alpha) {
   state.neutralSpan += (cur.span - state.neutralSpan) * alpha;
 }
 
-function processDoubleBlink(blinkL, blinkR, now) {
+function processDoubleBlink(blinkL, blinkR, browUp, now) {
   const isClosed = (blinkL > APP_META.blinkActiveThreshold || blinkR > APP_META.blinkActiveThreshold);
-  if (!state.blinkConfirmEnabled || !state.hoveredEl || state.occlusionPaused || state.manualPaused || isBlockingModalOpen()) {
-    if (state.blinkCount !== 0) { state.blinkCount = 0; BlinkUI.reset(); }
+  const isBrowRaised = browUp > APP_META.eyebrowThreshold;
+  if (state.confirmTrigger === "off" || !state.hoveredEl || state.occlusionPaused || state.manualPaused || isBlockingModalOpen()) {
+    if (state.blinkCount !== 0 || state.slowBlinkSince !== 0 || state.eyebrowSince !== 0) {
+      state.blinkCount = 0; state.slowBlinkSince = 0; state.eyebrowSince = 0; BlinkUI.reset();
+    }
     state.blinkWasClosed = isClosed; return;
   }
-  if (now < state.blinkCooldownUntil) { state.blinkWasClosed = isClosed; return; }
+  if (now < state.blinkCooldownUntil) {
+    state.slowBlinkSince = 0; state.eyebrowSince = 0; state.blinkWasClosed = isClosed; return;
+  }
+
+  /* Im Auto-Scanning-Modus reicht 1 klares Signal (1× gezieltes Blinzeln oder Augenbraue) */
+  if (state.controlMode === "scan") {
+    if (state.confirmTrigger === "eyebrow") {
+      if (isBrowRaised) {
+        if (state.eyebrowSince === 0) state.eyebrowSince = now;
+        const p = (now - state.eyebrowSince) / APP_META.eyebrowHoldMs;
+        BlinkUI.setHoldProgress(p, "Augenbraue", state.hoveredEl);
+        if (p >= 1) {
+          state.eyebrowSince = 0; state.blinkCooldownUntil = now + 900;
+          const t = state.hoveredEl; BlinkUI.setStep(2, 0, t);
+          triggerTarget(t, now, "Scanning (Augenbraue)");
+        }
+      } else if (state.eyebrowSince !== 0) { state.eyebrowSince = 0; BlinkUI.reset(); }
+    } else {
+      const holdTarget = state.confirmTrigger === "slowBlink" ? state.slowBlinkMs : 220;
+      if (isClosed) {
+        if (state.slowBlinkSince === 0) state.slowBlinkSince = now;
+        const p = (now - state.slowBlinkSince) / holdTarget;
+        BlinkUI.setHoldProgress(p, state.confirmTrigger === "slowBlink" ? "Lang-Blinzeln" : "1× Blinzeln", state.hoveredEl);
+        if (p >= 1) {
+          state.slowBlinkSince = 0; state.blinkCooldownUntil = now + 900;
+          const t = state.hoveredEl; BlinkUI.setStep(2, 0, t);
+          triggerTarget(t, now, "Scanning (Blinzeln)");
+        }
+      } else if (state.slowBlinkSince !== 0) { state.slowBlinkSince = 0; BlinkUI.reset(); }
+    }
+    state.blinkWasClosed = isClosed;
+    return;
+  }
+
+  /* Bestätigung per Augenbrauen hochziehen (ideal bei Lidödem / schweren Lidern) */
+  if (state.confirmTrigger === "eyebrow") {
+    if (isBrowRaised) {
+      if (state.eyebrowSince === 0) state.eyebrowSince = now;
+      const p = (now - state.eyebrowSince) / APP_META.eyebrowHoldMs;
+      BlinkUI.setHoldProgress(p, "Augenbraue", state.hoveredEl);
+      if (p >= 1) {
+        state.eyebrowSince = 0; state.blinkCooldownUntil = now + 900;
+        const targetEl = state.hoveredEl;
+        BlinkUI.setStep(2, 0, targetEl);
+        triggerTarget(targetEl, now, "Augenbraue");
+      }
+    } else if (state.eyebrowSince !== 0) {
+      state.eyebrowSince = 0; BlinkUI.reset();
+    }
+    state.blinkWasClosed = isClosed;
+    return;
+  }
+
+  /* Bestätigung per langem Blinzeln (Slow-Blink ~0.7 s, ignoriert Reflexblinzler) */
+  if (state.confirmTrigger === "slowBlink") {
+    if (isClosed) {
+      if (state.slowBlinkSince === 0) state.slowBlinkSince = now;
+      const elapsed = now - state.slowBlinkSince;
+      if (elapsed >= 160) {
+        const p = elapsed / state.slowBlinkMs;
+        BlinkUI.setHoldProgress(p, `${Math.min(100, Math.round(p * 100))}%`, state.hoveredEl);
+        if (elapsed >= state.slowBlinkMs) {
+          state.slowBlinkSince = 0; state.blinkCooldownUntil = now + 900;
+          const targetEl = state.hoveredEl;
+          BlinkUI.setStep(2, 0, targetEl);
+          triggerTarget(targetEl, now, "Langes Blinzeln");
+        }
+      }
+    } else if (state.slowBlinkSince !== 0) {
+      state.slowBlinkSince = 0; BlinkUI.reset();
+    }
+    state.blinkWasClosed = isClosed;
+    return;
+  }
+
+  /* Standard: 2×-Blinzeln (vollständig erhalten) */
   if (state.blinkCount === 1 && (now - state.blinkFirstTime) > state.blinkWindowMs) {
     state.blinkCount = 0; state.evalMetrics.blinkAborts++; BlinkUI.reset();
   }
@@ -2723,16 +3188,33 @@ function processDoubleBlink(blinkL, blinkR, now) {
   state.blinkWasClosed = isClosed;
 }
 
+function clearTileProgress(el) {
+  if (!el) return;
+  el.classList.remove("has-progress");
+  const fill = el.querySelector(".tile-progress-fill");
+  if (fill) fill.style.transform = "scaleX(0)";
+}
+
+function setTileProgress(el, progress) {
+  if (!el) return;
+  const fill = el.querySelector(".tile-progress-fill");
+  if (!fill) return;
+  const p = Math.max(0, Math.min(1, progress));
+  el.classList.toggle("has-progress", p > 0.02);
+  fill.style.transform = `scaleX(${p.toFixed(3)})`;
+}
+
 function setFocusedTileDirectly(tileEl, now, applyTransitionLock = true) {
   if (state.hoveredEl && state.hoveredEl !== tileEl) {
     state.hoveredEl.classList.remove("gaze-hover", "occlusion-paused");
+    clearTileProgress(state.hoveredEl);
   }
   state.hoveredEl = tileEl || null;
   state.focusEnterTime = tileEl ? now : 0;
   state.candidateEl = null;
   state.dwellTriggeredForCurrentHover = false;
   state.hoverStart = (state.controlMode === "free" && state.dwellEnabled && tileEl) ? now : null;
-  state.blinkCount = 0;
+  state.blinkCount = 0; state.slowBlinkSince = 0; state.eyebrowSince = 0;
   BlinkUI.reset();
   DOM.gazeProgressCircle.style.strokeDashoffset = 138;
   if (applyTransitionLock) state.blinkCooldownUntil = Math.max(state.blinkCooldownUntil, now + APP_META.transitionLockMs);
@@ -2911,16 +3393,17 @@ function processMediaPipeResults(results, now) {
     state.hasKeyLandmarks = true;
   }
 
-  let blinkL = 0, blinkR = 0;
+  let blinkL = 0, blinkR = 0, browUp = 0;
   if (results.faceBlendshapes && results.faceBlendshapes.length > 0) {
     const cats = results.faceBlendshapes[0].categories;
     for (let i = 0; i < cats.length; i++) {
       if (cats[i].categoryName === "eyeBlinkLeft") blinkL = cats[i].score;
       else if (cats[i].categoryName === "eyeBlinkRight") blinkR = cats[i].score;
+      else if (cats[i].categoryName === "browInnerUp") browUp = cats[i].score;
     }
   }
-  state.blinkLeft = blinkL; state.blinkRight = blinkR;
-  processDoubleBlink(blinkL, blinkR, now);
+  state.blinkLeft = blinkL; state.blinkRight = blinkR; state.eyebrowUp = browUp;
+  processDoubleBlink(blinkL, blinkR, browUp, now);
 
   if (!state.hasNeutralPose) { captureNeutralZeroPoint(); logEvent("4-Punkte-2D-Nullpunkt gesetzt."); }
 
@@ -2930,8 +3413,15 @@ function processMediaPipeResults(results, now) {
   const noseDx = ((cur.nX - np.nX) * 0.65 + (cur.bX - np.bX) * 0.35) * invSpan;
   const noseDy = ((cur.nY - np.nY) * 0.65 + (cur.bY - np.bY) * 0.35) * aspect * invSpan;
 
-  const normMoveX = state.poseMode === "strict2D" ? coherentPairDelta(eyeDx, noseDx) : (eyeDx + noseDx) * 0.5;
-  const normMoveY = state.poseMode === "strict2D" ? coherentPairDelta(eyeDy, noseDy) : (eyeDy + noseDy) * 0.5;
+  let normMoveX = state.poseMode === "strict2D" ? coherentPairDelta(eyeDx, noseDx) : (eyeDx + noseDx) * 0.5;
+  let normMoveY = state.poseMode === "strict2D" ? coherentPairDelta(eyeDy, noseDy) : (eyeDy + noseDy) * 0.5;
+  if (state.rollCompEnabled && Math.abs(cur.rollDeg) > 1.5) {
+    const rad = (-cur.rollDeg * Math.PI) / 180;
+    const cosR = Math.cos(rad), sinR = Math.sin(rad);
+    const rx = normMoveX * cosR - normMoveY * sinR;
+    const ry = normMoveX * sinR + normMoveY * cosR;
+    normMoveX = rx; normMoveY = ry;
+  }
   const rawEquivYawDeg = normMoveX * APP_META.spanToEquivDeg;
   const rawEquivPitchDeg = normMoveY * APP_META.spanToEquivDeg;
 
@@ -2993,11 +3483,17 @@ function processMediaPipeResults(results, now) {
   }
 
   const eulerStr = !state.patientCleanMode ? `${equivYawDeg >= 0 ? "+" : ""}${equivYawDeg.toFixed(1)}° / ${equivPitchDeg >= 0 ? "+" : ""}${equivPitchDeg.toFixed(1)}° / ${cur.rollDeg.toFixed(1)}°` : "";
-  const blinkStr = !state.patientCleanMode ? `${Math.round(blinkL * 100)}% / ${Math.round(blinkR * 100)}% • ${state.blinkCount}/2 Blinzler` : "";
+  const blinkStr = !state.patientCleanMode ? `${Math.round(blinkL * 100)}% / ${Math.round(blinkR * 100)}% • Braue ${Math.round(browUp * 100)}%` : "";
 
   if (state.manualPaused || isBlockingModalOpen()) {
     updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now);
     if (!state.patientCleanMode) writeTelemetryThrottled(now, eulerStr, isBlockingModalOpen() ? "PAUSE (MODAL OFFEN)" : "PAUSE (HAND-HOLDING)", blinkStr);
+    return;
+  }
+
+  if (state.controlMode === "scan") {
+    updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now);
+    if (!state.patientCleanMode) writeTelemetryThrottled(now, eulerStr, `SCANNING • ${(state.scanIntervalMs / 1000).toFixed(1)}s`, blinkStr);
     return;
   }
 
@@ -3088,10 +3584,13 @@ function buildPainStepDots(step) {
 
 function renderActiveGrid() {
   const pack = getLangPack();
+  const progHtml = `<span class="tile-progress-bar" aria-hidden="true"><span class="tile-progress-fill"></span></span>`;
   DOM.dynamicCommGrid.dir = pack.dir;
   DOM.submenuTitle.dir = pack.dir;
-  /* PAT-08: Oberen Luftnot-Streifen in Triage und im Atem-Untermenü ausblenden */
-  DOM.btnQuickDyspnea.style.display = (state.triageMode || state.activeMenu === "breathing") ? "none" : "flex";
+  DOM.dynamicCommGrid.classList.remove("triage-grid", "live-q-grid-2", "live-q-grid-4");
+  /* PAT-08: Oberen Luftnot-Streifen in Triage, Live-Frage und im Atem-Untermenü ausblenden */
+  DOM.btnQuickDyspnea.style.display = (state.triageMode || state.liveQuestion || state.activeMenu === "breathing") ? "none" : "flex";
+  if (DOM.liveQBanner) DOM.liveQBanner.classList.toggle("open", Boolean(state.liveQuestion) && !state.triageMode);
   if (state.triageMode) {
     const pair = TRIAGE_PAIRS[state.triagePair] || TRIAGE_PAIRS.yesno;
     const locPair = (pack.triage && pack.triage[state.triagePair]) || [];
@@ -3104,11 +3603,22 @@ function renderActiveGrid() {
       const loc = locPair[idx];
       const label = loc ? loc[0] : item.label;
       const speak = loc ? loc[1] : item.speak;
-      return `<div class="comm-tile tone-${item.tone} gaze-target" data-label="${escapeAttr(label)}" data-speak="${escapeAttr(speak)}" data-icon="${item.icon}">${ICONS[item.icon] || ""}<div class="label">${escapeAttr(label)}</div></div>`;
+      return `<div class="comm-tile tone-${item.tone} gaze-target" data-label="${escapeAttr(label)}" data-speak="${escapeAttr(speak)}" data-icon="${item.icon}">${ICONS[item.icon] || ""}<div class="label">${escapeAttr(label)}</div>${progHtml}</div>`;
     }).join("");
+  } else if (state.liveQuestion) {
+    const lq = state.liveQuestion;
+    DOM.triageBar.classList.remove("open");
+    DOM.submenuBar.classList.remove("open", "is-pain-flow");
+    DOM.painScalePanel.classList.remove("open");
+    DOM.commSectionTitle.textContent = `Live-Frage: ${lq.question}`;
+    if (DOM.liveQBannerTitle) DOM.liveQBannerTitle.textContent = lq.question;
+    DOM.dynamicCommGrid.classList.add(lq.options.length <= 2 ? "live-q-grid-2" : "live-q-grid-4");
+    const tones = ["ok", "info", "warn", "neutral"];
+    DOM.dynamicCommGrid.innerHTML = lq.options.map((opt, idx) =>
+      `<div class="comm-tile tone-${tones[idx % tones.length]} gaze-target" data-label="${escapeAttr(opt)}" data-speak="${escapeAttr(opt)}" data-icon="liveChoice">${ICONS.liveChoice}<div class="label">${escapeAttr(opt)}</div>${progHtml}</div>`
+    ).join("");
   } else {
     DOM.triageBar.classList.remove("open");
-    DOM.dynamicCommGrid.classList.remove("triage-grid");
     const menu = MENUS[state.activeMenu] || MENUS.main;
     const locMenu = (pack.menus && pack.menus[state.activeMenu]) || null;
     let displayTitle = locMenu ? locMenu.title : menu.title;
@@ -3117,9 +3627,10 @@ function renderActiveGrid() {
     } else if (state.activeMenu === "painChar" && state.painDraft.locLabel) {
       displayTitle = `${state.painDraft.locLabel} (${state.painDraft.nrsRangeText || "NRS"}) – ${pack.painCharTitle}`;
     }
-    DOM.commSectionTitle.textContent = state.activeMenu === "main" ? displayTitle : `Untermenü: ${displayTitle}`;
+    const isTopLevelContext = (state.activeMenu === "main" || state.activeMenu === "doctor" || state.activeMenu === "family");
+    DOM.commSectionTitle.textContent = isTopLevelContext ? displayTitle : `Untermenü: ${displayTitle}`;
     DOM.submenuTitle.innerHTML = `<span class="submenu-text-label">${escapeAttr(displayTitle)}</span> ${buildPainStepDots(menu.painStep)}`;
-    DOM.submenuBar.classList.toggle("open", state.activeMenu !== "main");
+    DOM.submenuBar.classList.toggle("open", !isTopLevelContext);
     DOM.submenuBar.classList.toggle("is-pain-flow", Boolean(menu.painStep));
     DOM.painScalePanel.classList.toggle("open", state.activeMenu === "pain");
     DOM.dynamicCommGrid.innerHTML = menu.items.map((item, idx) => {
@@ -3127,15 +3638,15 @@ function renderActiveGrid() {
       const isTuple = Array.isArray(locEntry);
       const label = locEntry ? (isTuple ? locEntry[0] : locEntry) : item.label;
       const speak = locEntry ? (isTuple ? locEntry[1] : locEntry) : (item.speak || item.label);
-      const isBack = Boolean(item.action && item.action.startsWith("back"));
+      const isBack = Boolean(item.action && (item.action.startsWith("back") || item.action === "toCareContext"));
       const cls = isBack ? "comm-tile back-tile gaze-target" : `comm-tile tone-${item.tone} gaze-target`;
       const badge = item.hasSubmenu ? `<span class="tile-badge-sub" aria-hidden="true">${SUBMENU_BADGE_SVG}</span>` : "";
       const subNum = item.subNum ? `<div class="sub-num">${item.subNum}</div>` : "";
-      return `<div class="${cls}" data-label="${escapeAttr(label)}" data-speak="${escapeAttr(speak)}" data-icon="${item.icon || ""}" data-submenu="${item.submenu || ""}" data-action="${item.action || ""}" data-pain-loc="${item.painLoc ? "1" : ""}" data-pain-int="${item.painInt ? "1" : ""}" data-nrs-val="${item.nrsVal !== undefined ? item.nrsVal : ""}" data-nrs-range="${item.subNum || ""}" data-pain-char="${item.painCharVal || ""}" data-pain-char-label="${item.painCharVal ? escapeAttr(label) : ""}">${badge}${ICONS[item.icon] || ""}<div class="label">${escapeAttr(label)}</div>${subNum}</div>`;
+      return `<div class="${cls}" data-label="${escapeAttr(label)}" data-speak="${escapeAttr(speak)}" data-icon="${item.icon || ""}" data-submenu="${item.submenu || ""}" data-action="${item.action || ""}" data-pain-loc="${item.painLoc ? "1" : ""}" data-pain-int="${item.painInt ? "1" : ""}" data-nrs-val="${item.nrsVal !== undefined ? item.nrsVal : ""}" data-nrs-range="${item.subNum || ""}" data-pain-char="${item.painCharVal || ""}" data-pain-char-label="${item.painCharVal ? escapeAttr(label) : ""}">${badge}${ICONS[item.icon] || ""}<div class="label">${escapeAttr(label)}</div>${subNum}${progHtml}</div>`;
     }).join("");
   }
   DOM.dynamicCommGrid.querySelectorAll(".comm-tile").forEach(el => {
-    el.addEventListener("click", () => triggerTarget(el, performance.now(), "Touch/Klick"));
+    el.addEventListener("click", () => { unlockSpeechSynthesis(); triggerTarget(el, performance.now(), "Touch/Klick"); });
   });
   state.hoveredEl = null; state.candidateEl = null; state.hoverStart = null;
   state.dwellTriggeredForCurrentHover = false; state.blinkCount = 0; state.rectsDirty = true;
@@ -3145,6 +3656,8 @@ function renderActiveGrid() {
     if (state.controlMode === "step" && !state.confirmOverlayOpen) {
       state.stepLockedUntil = performance.now() + 350; state.stepArmed = true; state.stepPendingDir = null;
       state.lastStepHudState = ""; ensureStepFocusInitialized(performance.now());
+    } else if (state.controlMode === "scan") {
+      startAutoScanLoop();
     }
     syncCompactAndDrawerUI();
   });
@@ -3300,7 +3813,8 @@ function triggerTarget(hitTarget, now, source = "2×-Blinzeln") {
   hitTarget.classList.add("gaze-triggered");
   setTimeout(() => hitTarget.classList.remove("gaze-triggered"), 600);
 
-  if (action === "back") { renderMenu("main"); return; }
+  if (action === "back") { renderMenu(state.partnerContext === "care" ? "main" : state.partnerContext); return; }
+  if (action === "toCareContext") { setPartnerContext("care"); return; }
   if (action === "backPainLoc") { renderMenu("pain"); return; }
   if (action === "backPainInt") { renderMenu("painIntensity"); return; }
   if (submenu) { renderMenu(submenu); return; }
@@ -3390,9 +3904,10 @@ function exportAnonymizedEvaluation() {
 }
 
 function updateCursorAndDwell(now) {
-  if (state.manualPaused || isBlockingModalOpen()) { DOM.gazeProgressCircle.style.strokeDashoffset = 138; return; }
+  if (state.manualPaused || isBlockingModalOpen()) { DOM.gazeProgressCircle.style.strokeDashoffset = 138; clearTileProgress(state.hoveredEl); return; }
+  if (state.controlMode === "scan") { DOM.gazeProgressCircle.style.strokeDashoffset = 138; clearTileProgress(state.hoveredEl); return; }
   if (state.controlMode === "step") {
-    ensureStepFocusInitialized(now); DOM.gazeProgressCircle.style.strokeDashoffset = 138; return;
+    ensureStepFocusInitialized(now); DOM.gazeProgressCircle.style.strokeDashoffset = 138; clearTileProgress(state.hoveredEl); return;
   }
   if (state.occlusionPaused) return;
   if (Math.abs(state.gazeX - state.lastRenderedGazeX) >= 0.4 || Math.abs(state.gazeY - state.lastRenderedGazeY) >= 0.4) {
@@ -3428,8 +3943,15 @@ function updateCursorAndDwell(now) {
       if (!state.hoverStart) state.hoverStart = now;
       const progress = Math.min(1, (now - state.hoverStart) / state.dwellDuration);
       DOM.gazeProgressCircle.style.strokeDashoffset = 138 * (1 - progress);
-      if (progress >= 1) triggerTarget(state.hoveredEl, now, "Dwell");
-    } else DOM.gazeProgressCircle.style.strokeDashoffset = 138;
+      setTileProgress(state.hoveredEl, progress);
+      if (progress >= 1) {
+        clearTileProgress(state.hoveredEl);
+        triggerTarget(state.hoveredEl, now, "Dwell");
+      }
+    } else {
+      DOM.gazeProgressCircle.style.strokeDashoffset = 138;
+      clearTileProgress(state.hoveredEl);
+    }
   }
 }
 
@@ -3506,13 +4028,15 @@ function triggerInstantZero(sourceLabel) {
 
 function toggleControlMode() {
   const now = performance.now();
-  state.controlMode = state.controlMode === "free" ? "step" : "free";
-  state.candidateEl = null; state.blinkCount = 0; state.dwellTriggeredForCurrentHover = false; BlinkUI.reset();
+  const order = ["free", "step", "scan"];
+  state.controlMode = order[(order.indexOf(state.controlMode) + 1) % order.length];
+  state.candidateEl = null; state.blinkCount = 0; state.slowBlinkSince = 0; state.eyebrowSince = 0;
+  state.dwellTriggeredForCurrentHover = false; BlinkUI.reset();
   state.highpassOffsetX = 0; state.highpassOffsetY = 0; state.lastHighpassTime = now; state.highpassHoldReason = "";
   if (state.controlMode === "step") {
     state.stepArmed = true; state.stepLockedUntil = now + 250; state.lastStepHudState = ""; state.stillSince = 0;
     ensureStepFocusInitialized(now); updateStepHudVisuals(null, now);
-  } else {
+  } else if (state.controlMode === "free") {
     state.holdAnchorX = 0; state.holdAnchorY = 0; state.holdIsLocked = true;
     state.gazeX = window.innerWidth / 2; state.gazeY = window.innerHeight / 2;
     filterX.reset(); filterY.reset();
@@ -3527,7 +4051,10 @@ function executeSessionReset() {
   closeResetModal();
   closeCareDrawer();
   closeOnboardingModal();
+  closeIconGallery();
+  closeLiveQuestionModal();
   hideConfirmOverlay();
+  stopAutoScanLoop();
   setManualPaused(false);
   if (state.orientationLocked && screen.orientation && typeof screen.orientation.unlock === "function") {
     try { screen.orientation.unlock(); } catch {}
@@ -3569,7 +4096,13 @@ function executeSessionReset() {
   state.stabilize = APP_META.defaultStabilize; DOM.sliderStabilize.value = String(APP_META.defaultStabilize); DOM.valStabilize.textContent = APP_META.defaultStabilize.toFixed(2); updateFilterParams();
   state.dwellDuration = APP_META.defaultDwellDurationMs; DOM.sliderDwell.value = String(APP_META.defaultDwellDurationMs); DOM.valDwell.textContent = `${APP_META.defaultDwellDurationMs} ms`;
   state.dwellEnabled = false; DOM.btnDwellToggle.textContent = "Dwell-Klick: AUS"; DOM.btnDwellToggle.classList.remove("active-toggle");
-  state.blinkConfirmEnabled = true; DOM.btnBlinkToggle.textContent = "2×-Blinzeln: AN"; DOM.btnBlinkToggle.classList.add("active-toggle");
+  state.confirmTrigger = "doubleBlink"; state.slowBlinkSince = 0; state.eyebrowSince = 0;
+  state.slowBlinkMs = APP_META.defaultSlowBlinkMs; DOM.sliderSlowBlink.value = String(APP_META.defaultSlowBlinkMs); DOM.valSlowBlink.textContent = `${APP_META.defaultSlowBlinkMs} ms`;
+  state.scanIntervalMs = APP_META.defaultScanIntervalMs; DOM.sliderScanInterval.value = String(APP_META.defaultScanIntervalMs); DOM.valScanInterval.textContent = `${APP_META.defaultScanIntervalMs} ms`;
+  state.rollCompEnabled = true; DOM.btnRollCompToggle.textContent = "Roll-Ausgleich: AN"; DOM.btnRollCompToggle.classList.add("active-toggle");
+  state.liveQuestion = null; state.partnerContext = "care";
+  [DOM.liveQInputQuestion, DOM.liveQInputOpt1, DOM.liveQInputOpt2, DOM.liveQInputOpt3, DOM.liveQInputOpt4].forEach(el => { if (el) el.value = ""; });
+  syncConfirmTriggerUI();
 
   state.dryRun = APP_META.defaultDryRun;
   syncAudioModeUI();
@@ -3588,8 +4121,8 @@ function executeSessionReset() {
 
   syncPainScaleUI(); BlinkUI.reset(); DOM.gazeProgressCircle.style.strokeDashoffset = 138;
   core2DStabilizer.reset();
-  state.rectsDirty = true; syncControlModeUI(); state.activeMenu = "main"; setLanguage(APP_META.defaultLang, true); captureNeutralZeroPoint(false);
-  logEvent("Patientenwechsel-Reset abgeschlossen (100 % RAM-only: Sprache auf Deutsch, Protokoll, Wünsche, Schmerzskala, Audio, Kamera & Wake-Lock zurückgesetzt).");
+  state.rectsDirty = true; syncControlModeUI(); setPartnerContext("care", true); setLanguage(APP_META.defaultLang, true); captureNeutralZeroPoint(false);
+  logEvent("Patientenwechsel-Reset abgeschlossen (100 % RAM-only: Sprache auf Deutsch, Kontext Pflege, Live-Frage, Protokoll, Wünsche, Schmerzskala, Audio, Kamera & Wake-Lock zurückgesetzt).");
 }
 
 const markRectsDirty = () => { state.rectsDirty = true; };
@@ -3600,6 +4133,38 @@ window.addEventListener("orientationchange", markRectsDirty);
 document.getElementById("btnStartCamera").addEventListener("click", () => { unlockSpeechSynthesis(); startCamera(DOM.cameraSelect.value || null); });
 DOM.cameraSelect.addEventListener("change", () => { if (state.running && DOM.cameraSelect.value) startCamera(DOM.cameraSelect.value); });
 DOM.langSelect.addEventListener("change", (e) => setLanguage(e.target.value));
+DOM.partnerSelect.addEventListener("change", (e) => setPartnerContext(e.target.value));
+DOM.drawerPartnerPills.querySelectorAll(".partner-pill").forEach(btn => {
+  btn.addEventListener("click", () => { setPartnerContext(btn.dataset.partner); closeCareDrawer(); });
+});
+DOM.btnLiveQuestionHeader.addEventListener("click", openLiveQuestionModal);
+DOM.btnDrawerLiveQuestion.addEventListener("click", openLiveQuestionModal);
+DOM.btnCloseLiveQModal.addEventListener("click", closeLiveQuestionModal);
+DOM.liveQuestionModal.addEventListener("click", (e) => { if (e.target === DOM.liveQuestionModal) closeLiveQuestionModal(); });
+DOM.btnClearLiveQ.addEventListener("click", () => {
+  [DOM.liveQInputQuestion, DOM.liveQInputOpt1, DOM.liveQInputOpt2, DOM.liveQInputOpt3, DOM.liveQInputOpt4].forEach(el => { if (el) el.value = ""; });
+});
+DOM.btnStartLiveQ.addEventListener("click", startLiveQuestionFromModal);
+DOM.btnExitLiveQ.addEventListener("click", exitLiveQuestion);
+document.querySelectorAll(".live-q-preset-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    DOM.liveQInputQuestion.value = btn.dataset.q || "";
+    DOM.liveQInputOpt1.value = btn.dataset.a1 || "";
+    DOM.liveQInputOpt2.value = btn.dataset.a2 || "";
+    DOM.liveQInputOpt3.value = btn.dataset.a3 || "";
+    DOM.liveQInputOpt4.value = btn.dataset.a4 || "";
+  });
+});
+DOM.btnDrawerTriggerToggle.addEventListener("click", cycleConfirmTrigger);
+DOM.btnExitScanMode.addEventListener("click", () => { state.controlMode = "free"; syncControlModeUI(); });
+DOM.btnScanFullTrigger.addEventListener("click", () => triggerCurrentScanTarget("Scanning (Tippen)"));
+window.addEventListener("keydown", (e) => {
+  if (state.controlMode !== "scan" || isBlockingModalOpen() || state.manualPaused) return;
+  if (e.code === "Space" || e.code === "Enter") {
+    e.preventDefault();
+    triggerCurrentScanTarget("Scanning (Taster/Taste)");
+  }
+});
 DOM.btnDelegateToggle.addEventListener("click", async () => {
   const next = state.mpDelegate === "GPU" ? "CPU" : "GPU";
   state.autoSwitchedToCpu = (next === "CPU");
@@ -3697,7 +4262,21 @@ function applySensitivityPreset(g, lbl) { state.headGain = g; syncSensitivityUI(
 DOM.btnPresetSoft.addEventListener("click", () => applySensitivityPreset(0.70, "Sanft"));
 DOM.btnPresetStandard.addEventListener("click", () => applySensitivityPreset(1.00, "Standard"));
 DOM.btnPresetMinimal.addEventListener("click", () => applySensitivityPreset(1.45, "Minimal-Bewegung"));
-DOM.btnBlinkToggle.addEventListener("click", (e) => { state.blinkConfirmEnabled = !state.blinkConfirmEnabled; e.target.textContent = state.blinkConfirmEnabled ? "2×-Blinzeln: AN" : "2×-Blinzeln: AUS"; e.target.classList.toggle("active-toggle", state.blinkConfirmEnabled); if (!state.blinkConfirmEnabled) { state.blinkCount = 0; BlinkUI.reset(); } });
+DOM.btnBlinkToggle.addEventListener("click", cycleConfirmTrigger);
+DOM.btnRollCompToggle.addEventListener("click", (e) => {
+  state.rollCompEnabled = !state.rollCompEnabled;
+  e.target.textContent = state.rollCompEnabled ? "Roll-Ausgleich: AN" : "Roll-Ausgleich: AUS";
+  e.target.classList.toggle("active-toggle", state.rollCompEnabled);
+  syncCursorVisibility();
+  logEvent(`Roll-Ausgleich (schräge Kamerahaltung) ${state.rollCompEnabled ? "aktiviert" : "deaktiviert"}.`);
+});
+DOM.sliderSlowBlink.addEventListener("input", (e) => { state.slowBlinkMs = parseInt(e.target.value, 10); DOM.valSlowBlink.textContent = `${state.slowBlinkMs} ms`; });
+DOM.sliderScanInterval.addEventListener("input", (e) => {
+  state.scanIntervalMs = parseInt(e.target.value, 10);
+  DOM.valScanInterval.textContent = `${state.scanIntervalMs} ms`;
+  syncSelectionHint(); syncCursorVisibility();
+  if (state.controlMode === "scan") startAutoScanLoop();
+});
 DOM.btnDwellToggle.addEventListener("click", (e) => { state.dwellEnabled = !state.dwellEnabled; e.target.textContent = state.dwellEnabled ? "Dwell-Klick: AN" : "Dwell-Klick: AUS"; e.target.classList.toggle("active-toggle", state.dwellEnabled); state.dwellTriggeredForCurrentHover = false; if (!state.dwellEnabled) DOM.gazeProgressCircle.style.strokeDashoffset = 138; syncSelectionHint(); });
 DOM.btnDryRunToggle.addEventListener("click", () => {
   state.dryRun = !state.dryRun;
@@ -3738,6 +4317,7 @@ DOM.sliderBlinkWindow.addEventListener("input", (e) => { state.blinkWindowMs = p
 
 if (DOM.quickDyspneaIcon) DOM.quickDyspneaIcon.innerHTML = ICONS.lungs;
 initLangControls();
+syncConfirmTriggerUI();
 syncAudioModeUI(); syncSensitivityUI(); syncControlModeUI(); syncDelegateButton(); syncMeshButton(); syncPatientViewButton(); syncNightSoftButton(); syncPainScaleUI(); syncCompactAndDrawerUI();
 setLanguage(state.lang, true); registerOfflineServiceWorker(); populateCameraList(); initMediaPipeFaceLandmarker();
 </script>
