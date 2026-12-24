@@ -764,6 +764,8 @@ footer.app-footer {
 }
 #gazeCursor.cursor-hidden { opacity: 0 !important; visibility: hidden !important; }
 #gazeCursor.is-hold-locked { border-color: var(--accent-ok); background: rgba(34, 197, 94, 0.16); }
+#gazeCursor.is-touchpad-mode { border-color: var(--accent-info); background: rgba(56, 189, 248, 0.16); }
+#gazeCursor.is-touchpad-mode.is-hold-locked { border-color: var(--accent-ok); background: rgba(34, 197, 94, 0.18); }
 #gazeCursor::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-gaze); }
 #gazeProgressRing { position: absolute; inset: -5px; width: 46px; height: 46px; transform: rotate(-90deg); }
 #gazeProgressCircle { fill: none; stroke: var(--accent-ok); stroke-width: 4; stroke-dasharray: 138; stroke-dashoffset: 138; stroke-linecap: round; }
@@ -1239,9 +1241,9 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
       </div>
       <div class="canvas-toolbar">
         <button type="button" id="btnToggleMesh">478-Mesh Overlay: AUS</button>
-        <button type="button" id="btnPoseMixMode" class="active-toggle">Tracking: 4-Pkt 2D (Streng)</button>
-        <button type="button" id="btnHighpassToggle" class="active-toggle">Relativ-Hochpass: AN</button>
-        <button type="button" id="btnAutoDriftToggle" class="active-toggle">Auto-Kissen-Drift: AN</button>
+        <button type="button" id="btnPoseMixMode" class="active-toggle">Tracking: 4-Pkt 2D (Weich)</button>
+        <button type="button" id="btnHighpassToggle" class="active-toggle">Hochpass (Schritt): AN</button>
+        <button type="button" id="btnAutoDriftToggle" class="active-toggle">Auto-Drift (Schritt): AN</button>
         <button type="button" id="btnRollCompToggle" class="active-toggle">Roll-Ausgleich: AN</button>
         <button type="button" id="btnCenterHeadSecondary" class="warn-toggle">Nullpunkt jetzt setzen</button>
       </div>
@@ -2049,10 +2051,10 @@ const state = {
   hysteresisPx: APP_META.defaultHysteresisPx,
   focusDebounceMs: APP_META.defaultFocusDebounceMs,
   candidateEl: null, candidateSince: 0,
-  faceLandmarker: null, mpReady: false, mpDelegate: isMobileDevice ? "CPU" : "GPU", mpSwitching: false,
+  faceLandmarker: null, mpReady: false, mpDelegate: "GPU", mpSwitching: false,
   lastVideoTime: -1, slowFramesStreak: 0, autoSwitchedToCpu: false,
   showFullMesh: !isMobileDevice,
-  poseMode: "strict2D",
+  poseMode: "mean2D",
   autoDriftComp: true,
   highpassEnabled: APP_META.defaultHighpassEnabled,
   highpassTauSec: APP_META.defaultHighpassTauSec,
@@ -2062,6 +2064,9 @@ const state = {
   lastHighpassTime: 0,
   zoomLevel: 1.0, viewCrop: { x: 0, y: 0, w: 1, h: 1 },
   gazeX: window.innerWidth / 2, gazeY: window.innerHeight / 2,
+  targetGazeX: window.innerWidth / 2, targetGazeY: window.innerHeight / 2,
+  lastCursorFrameTime: 0, lastTouchpadTime: 0,
+  touchpadDeadzoneDeg: 2.2, touchpadSpeedPxPerSec: 360,
   lastRenderedGazeX: -1, lastRenderedGazeY: -1,
   cachedRects: [], cachedCommRects: [], rectsDirty: true,
   hasNeutralPose: false,
@@ -2175,8 +2180,8 @@ function updateFilterParams() {
 updateFilterParams();
 
 function coherentPairDelta(a, b) {
-  if (a * b <= 0) return 0;
-  return Math.sign(a) * Math.min(Math.abs(a), Math.abs(b));
+  if (a * b <= 0) return (a + b) * 0.15;
+  return Math.sign(a) * (Math.min(Math.abs(a), Math.abs(b)) * 0.7 + ((Math.abs(a) + Math.abs(b)) * 0.5) * 0.3);
 }
 
 function logEvent(msg) {
@@ -2466,7 +2471,7 @@ function syncCompactAndDrawerUI() {
   DOM.btnCompactTriage.classList.toggle("is-active", state.triageMode);
   DOM.btnCompactTriage.classList.toggle("is-warn", !state.triageMode);
 
-  const modeLabelMap = { free: "Freier Fokus", step: "Schritt-Modus", scan: "Auto-Scanning" };
+  const modeLabelMap = { free: "Freier Fokus", touchpad: "Touchpad-Gleiter", step: "Schritt-Modus", scan: "Auto-Scanning" };
   DOM.btnDrawerModeToggle.textContent = `Steuerung: ${modeLabelMap[state.controlMode] || "Freier Fokus"}`;
   DOM.btnDrawerModeToggle.classList.toggle("active-toggle", state.controlMode !== "free");
   if (DOM.btnDrawerTriggerToggle) {
@@ -2628,6 +2633,8 @@ function syncSelectionHint() {
   const trig = TRIGGER_LABELS[state.confirmTrigger] || "2×-Blinzeln";
   if (state.controlMode === "scan") {
     DOM.selectionHintText.textContent = `Auto-Scanning aktiv (${(state.scanIntervalMs / 1000).toFixed(1)} s): 1 Signal genügt (Tippen, Leertaste oder ${trig})`;
+  } else if (state.controlMode === "touchpad") {
+    DOM.selectionHintText.textContent = `Touchpad-Gleiter: Kopf neigen bewegt Cursor, entspannen parkt auf der Kachel • Auswahl per ${trig}`;
   } else if (state.controlMode === "step") {
     DOM.selectionHintText.textContent = `Schritt-Modus aktiv: Auswahl per ${trig} (Dwell pausiert)`;
   } else if (state.dwellEnabled) {
@@ -2638,10 +2645,11 @@ function syncSelectionHint() {
 }
 
 function syncCursorVisibility() {
-  const isFreeMode = state.controlMode === "free";
-  DOM.gazeCursor.classList.toggle("cursor-hidden", !isFreeMode);
-  if (isFreeMode) {
-    DOM.gazeCursor.style.transform = `translate3d(${state.gazeX.toFixed(1)}px, ${state.gazeY.toFixed(1)}px, 0)`;
+  const showCursor = state.controlMode === "free" || state.controlMode === "touchpad";
+  DOM.gazeCursor.classList.toggle("cursor-hidden", !showCursor);
+  DOM.gazeCursor.classList.toggle("is-touchpad-mode", state.controlMode === "touchpad");
+  if (showCursor) {
+    DOM.gazeCursor.style.transform = `translate3d(${state.gazeX.toFixed(2)}px, ${state.gazeY.toFixed(2)}px, 0)`;
     state.lastRenderedGazeX = state.gazeX;
     state.lastRenderedGazeY = state.gazeY;
   }
@@ -2649,23 +2657,26 @@ function syncCursorVisibility() {
   const rollTag = state.rollCompEnabled ? "Roll-Komp AN" : "Roll-Komp AUS";
   if (state.controlMode === "scan") {
     DOM.teleControlMode.textContent = `Auto-Scanning • ${(state.scanIntervalMs / 1000).toFixed(1)}s`;
-    DOM.engineStatusSummary.textContent = `Option C (Auto-Scanning • 1-Signal: Tippen / Taster / ${TRIGGER_LABELS[state.confirmTrigger]}) • Ohne Kamera nutzbar`;
-  } else if (isFreeMode) {
-    DOM.teleControlMode.textContent = `Freier Fokus • ${hpTag}`;
-    DOM.engineStatusSummary.textContent = `Option A (Freier Fokus • ${hpTag} • ${rollTag} • Empf. ${state.headGain.toFixed(2)}×) • 4-Pkt-2D`;
+    DOM.engineStatusSummary.textContent = `Option D (Auto-Scanning • 1-Signal: Tippen / Taster / ${TRIGGER_LABELS[state.confirmTrigger]}) • Ohne Kamera nutzbar`;
+  } else if (state.controlMode === "touchpad") {
+    DOM.teleControlMode.textContent = `Touchpad-Gleiter • 60Hz-Smooth`;
+    DOM.engineStatusSummary.textContent = `Option B (Touchpad-Gleiter • Parkt beim Entspannen • ${rollTag}) • 4-Pkt-2D`;
+  } else if (state.controlMode === "free") {
+    DOM.teleControlMode.textContent = `Freier Fokus • Fester Nullpunkt`;
+    DOM.engineStatusSummary.textContent = `Option A (Freier Fokus • 60Hz-Smooth • Fester Nullpunkt • ${rollTag} • Empf. ${state.headGain.toFixed(2)}×)`;
   } else {
     DOM.teleControlMode.textContent = `Schritt-Modus • ${hpTag}`;
-    DOM.engineStatusSummary.textContent = `Option B (Steuerkreuz • Ausl. ${state.stepThresholdDeg.toFixed(1)}° / ${hpTag} / ${rollTag}) • 4-Pkt-2D`;
+    DOM.engineStatusSummary.textContent = `Option C (Steuerkreuz • Ausl. ${state.stepThresholdDeg.toFixed(1)}° / ${hpTag} / ${rollTag}) • 4-Pkt-2D`;
   }
 }
 
 function syncControlModeUI() {
   const isStep = state.controlMode === "step";
   const isScan = state.controlMode === "scan";
-  const labelMap = { free: "Freier Fokus", step: "Schritt-Modus", scan: "Auto-Scanning" };
+  const labelMap = { free: "Freier Fokus", touchpad: "Touchpad-Gleiter", step: "Schritt-Modus", scan: "Auto-Scanning" };
   DOM.btnControlModeToggle.textContent = `Steuerung: ${labelMap[state.controlMode] || "Freier Fokus"}`;
-  DOM.btnControlModeToggle.classList.toggle("active-toggle", isStep || isScan);
-  DOM.btnControlModeToggle.classList.toggle("info-toggle", !isStep && !isScan);
+  DOM.btnControlModeToggle.classList.toggle("active-toggle", state.controlMode !== "free");
+  DOM.btnControlModeToggle.classList.toggle("info-toggle", state.controlMode === "free");
   DOM.stepHudBar.classList.toggle("visible", isStep);
   if (DOM.scanHudBar) DOM.scanHudBar.classList.toggle("visible", isScan);
   if (DOM.btnScanFullTrigger) DOM.btnScanFullTrigger.classList.toggle("visible", isScan);
@@ -2709,21 +2720,25 @@ function updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now) {
         ? `Ruhe-Freigabe läuft (${stillPct} %) – oder leicht zurück zur Mitte`
         : "Ungefähr zur Mitte zurück oder 1,2 s ruhig halten";
     }
-  } else {
-    if (state.highpassHoldReason === "BLINK") {
+  } else if (state.controlMode === "touchpad") {
+    if (state.holdIsLocked) {
       uiMode = "ready";
-      mainText = "Fokus gehalten (1/2 Blinzeln)";
-      subText = "Hochpass kurzzeitig eingefroren für sichere 2×-Bestätigung";
-    } else if (state.holdIsLocked) {
-      uiMode = "ready";
-      mainText = "Freier Fokus: RUHIG / STABIL";
-      subText = state.highpassEnabled
-        ? "Relativ-Hochpass aktiv (auf Außenkacheln sanft gebremst)"
-        : "Halte-Ruhezone aktiv • 1 Tipp auf „Mitte hier“ zentriert";
+      mainText = "Touchpad: GEPARKT (Kopf in Ruhezone)";
+      subText = "Cursor bleibt ruhig auf der Kachel liegen • Kopf sanft neigen zum Weiterfahren";
     } else {
       uiMode = "move";
-      mainText = "Freier Fokus: BEWEGUNG";
-      subText = "Kopf ruhig halten zum Einrasten • „Mitte hier“ setzt neuen Nullpunkt";
+      mainText = "Touchpad: GLEITET";
+      subText = "Kopf ins Kissen entspannen, um Cursor auf der Ziel-Kachel zu parken";
+    }
+  } else {
+    if (state.holdIsLocked) {
+      uiMode = "ready";
+      mainText = "Freier Fokus: RUHIG / FESTER NULLPUNKT";
+      subText = "Kein automatisches Zurückziehen • 1 Tipp auf „Mitte hier“ setzt neuen Nullpunkt";
+    } else {
+      uiMode = "move";
+      mainText = "Freier Fokus: BEWEGUNG (60Hz-Smooth)";
+      subText = "Fester Nullpunkt ohne Drift • „Mitte hier“ zentriert bei Bedarf sofort";
     }
   }
 
@@ -3428,21 +3443,17 @@ function processMediaPipeResults(results, now) {
   let equivYawDeg = rawEquivYawDeg;
   let equivPitchDeg = rawEquivPitchDeg;
   state.highpassHoldReason = "";
-  if (state.highpassEnabled) {
+  let equivYawDeg = rawEquivYawDeg;
+  let equivPitchDeg = rawEquivPitchDeg;
+  state.highpassHoldReason = "";
+  /* Hochpass & Auto-Drift nur im Schritt-Modus (Steuerkreuz) – im Freien Fokus & Touchpad kein Cursor-Eigenleben! */
+  if (state.highpassEnabled && state.controlMode === "step") {
     const dtSec = state.lastHighpassTime > 0 ? Math.max(0.005, Math.min(0.20, (now - state.lastHighpassTime) / 1000)) : 0.033;
     state.lastHighpassTime = now;
-    const freezeForBlink = state.controlMode === "free" && state.blinkCount === 1;
-    const slowForOuterHold = state.controlMode === "free" && state.holdIsLocked && Boolean(state.hoveredEl);
-    if (freezeForBlink) {
-      state.highpassHoldReason = "BLINK";
-    } else {
-      const tau = Math.max(0.8, state.highpassTauSec);
-      const scale = slowForOuterHold ? APP_META.highpassOuterHoldFactor : 1.0;
-      if (slowForOuterHold) state.highpassHoldReason = "HOLD";
-      const alpha = (1.0 - Math.exp(-dtSec / tau)) * scale;
-      state.highpassOffsetX += (rawEquivYawDeg - state.highpassOffsetX) * alpha;
-      state.highpassOffsetY += (rawEquivPitchDeg - state.highpassOffsetY) * alpha;
-    }
+    const tau = Math.max(0.8, state.highpassTauSec);
+    const alpha = 1.0 - Math.exp(-dtSec / tau);
+    state.highpassOffsetX += (rawEquivYawDeg - state.highpassOffsetX) * alpha;
+    state.highpassOffsetY += (rawEquivPitchDeg - state.highpassOffsetY) * alpha;
     equivYawDeg = rawEquivYawDeg - state.highpassOffsetX;
     equivPitchDeg = rawEquivPitchDeg - state.highpassOffsetY;
   } else {
@@ -3461,24 +3472,16 @@ function processMediaPipeResults(results, now) {
   }
   const stillMs = state.stillSince > 0 ? (now - state.stillSince) : 0;
 
-  if (state.autoDriftComp && angleStep < APP_META.stillAngleStepThreshold && state.highpassHoldReason !== "BLINK" && !state.manualPaused && !isBlockingModalOpen()) {
-    if (state.controlMode === "step") {
-      if (state.stepArmed && state.stepPendingDir === null) {
-        const withinSoftBand = Math.abs(equivYawDeg) < state.stepThresholdDeg * 0.78 && Math.abs(equivPitchDeg) < state.stepThresholdDeg * 0.70;
-        if (withinSoftBand && stillMs >= 900) {
-          softBlendNeutralTowardCurrent(0.015);
-        } else if (Math.abs(equivYawDeg) < 1.5 && Math.abs(equivPitchDeg) < 1.3) {
-          softBlendNeutralTowardCurrent(0.004);
-        }
-      } else if (!state.stepArmed && stillMs >= 450) {
-        softBlendNeutralTowardCurrent(0.012);
+  if (state.autoDriftComp && state.controlMode === "step" && angleStep < APP_META.stillAngleStepThreshold && !state.manualPaused && !isBlockingModalOpen()) {
+    if (state.stepArmed && state.stepPendingDir === null) {
+      const withinSoftBand = Math.abs(equivYawDeg) < state.stepThresholdDeg * 0.78 && Math.abs(equivPitchDeg) < state.stepThresholdDeg * 0.70;
+      if (withinSoftBand && stillMs >= 900) {
+        softBlendNeutralTowardCurrent(0.015);
+      } else if (Math.abs(equivYawDeg) < 1.5 && Math.abs(equivPitchDeg) < 1.3) {
+        softBlendNeutralTowardCurrent(0.004);
       }
-    } else {
-      if (stillMs >= state.stillReleaseMs && Math.abs(equivYawDeg) < 2.5 && Math.abs(equivPitchDeg) < 2.2) {
-        softBlendNeutralTowardCurrent(0.006);
-      } else if (Math.abs(equivYawDeg) < 1.2 && Math.abs(equivPitchDeg) < 1.0) {
-        softBlendNeutralTowardCurrent(0.003);
-      }
+    } else if (!state.stepArmed && stillMs >= 450) {
+      softBlendNeutralTowardCurrent(0.012);
     }
   }
 
@@ -3509,35 +3512,55 @@ function processMediaPipeResults(results, now) {
     return;
   }
 
+  /* === OPTION B: TOUCHPAD-GLEITER (Kopf neigen bewegt Cursor, Entspannen parkt auf der Kachel!) === */
+  if (state.controlMode === "touchpad") {
+    const dtTp = state.lastTouchpadTime > 0 ? Math.max(0.008, Math.min(0.12, (now - state.lastTouchpadTime) / 1000)) : 0.033;
+    state.lastTouchpadTime = now;
+    const isConfirming = state.blinkCount === 1 || state.slowBlinkSince > 0 || state.eyebrowSince > 0;
+    const dz = Math.max(1.2, state.touchpadDeadzoneDeg + state.poseDeadzone * 0.6);
+    const mag = Math.hypot(equivYawDeg, equivPitchDeg * state.pitchBoost);
+    if (!isConfirming && mag > dz) {
+      const excess = mag - dz;
+      const dirX = equivYawDeg / mag;
+      const dirY = (equivPitchDeg * state.pitchBoost) / mag;
+      const pxPerSec = Math.pow(excess, Math.max(1.0, state.accelCurve)) * (state.touchpadSpeedPxPerSec / 5.5) * state.headGain;
+      state.targetGazeX = Math.max(24, Math.min(window.innerWidth - 24, state.targetGazeX + dirX * pxPerSec * dtTp));
+      state.targetGazeY = Math.max(24, Math.min(window.innerHeight - 24, state.targetGazeY + dirY * pxPerSec * dtTp));
+      state.holdIsLocked = false;
+    } else {
+      state.holdIsLocked = true;
+    }
+    DOM.gazeCursor.classList.toggle("is-hold-locked", state.holdIsLocked);
+    updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now);
+    if (!state.patientCleanMode) writeTelemetryThrottled(now, eulerStr, state.holdIsLocked ? "TOUCHPAD • GEPARKT" : "TOUCHPAD • GLEITET", blinkStr);
+    return;
+  }
+
+  /* === OPTION A: FREIER FOKUS (Stufenlose weiche Ruhezone ohne Stick-Slip + 60Hz-Ziel) === */
   const rawDx = equivYawDeg * 1.40, rawDy = equivPitchDeg * 1.40;
-  const activeRadius = Math.max(0, state.poseDeadzone) * state.holdRadiusFactor;
+  const softRadius = Math.max(0.08, state.poseDeadzone * 0.85);
   const offX = rawDx - state.holdAnchorX, offY = rawDy - state.holdAnchorY;
   const offDist = Math.hypot(offX, offY);
-  if (offDist > activeRadius) {
-    const step = offDist - activeRadius;
+  if (offDist > 0.001) {
+    const t = Math.min(1, offDist / softRadius);
+    const smoothGain = t * t * (3 - 2 * t);
+    const step = offDist * (0.14 + 0.86 * smoothGain);
     state.holdAnchorX += (offX / offDist) * step;
     state.holdAnchorY += (offY / offDist) * step;
-    state.holdLastMoveTime = now; state.holdIsLocked = false;
-    state.holdRadiusFactor = Math.max(0.75, state.holdRadiusFactor - 0.08);
-  } else if ((now - state.holdLastMoveTime) > 160) {
-    state.holdIsLocked = true;
-    state.holdRadiusFactor = Math.min(1.15, state.holdRadiusFactor + 0.04);
   }
+  state.holdIsLocked = offDist <= softRadius * 0.75;
   DOM.gazeCursor.classList.toggle("is-hold-locked", state.holdIsLocked);
   updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now);
   const normDx = state.holdAnchorX, normDy = state.holdAnchorY;
-  const holdTag = state.highpassHoldReason === "BLINK" ? "HP-FREEZE" : (state.highpassHoldReason === "HOLD" ? "HP-HALT" : (state.holdIsLocked ? "RUHE-HALT" : "BEWEGUNG"));
-  if (!state.patientCleanMode) writeTelemetryThrottled(now, eulerStr, `${holdTag} • ${normDx.toFixed(1)}, ${normDy.toFixed(1)}`, blinkStr);
+  if (!state.patientCleanMode) writeTelemetryThrottled(now, eulerStr, `${state.holdIsLocked ? "RUHIG" : "BEWEGUNG"} • ${normDx.toFixed(1)}, ${normDy.toFixed(1)}`, blinkStr);
 
   const nonLinearX = Math.sign(normDx) * Math.pow(Math.abs(normDx) / 10.0, state.accelCurve) * 10.0;
   const nonLinearY = Math.sign(normDy) * Math.pow(Math.abs(normDy) / 10.0, state.accelCurve) * 10.0;
   const halfW = Math.max(140, window.innerWidth * 0.5 - 24), halfH = Math.max(140, window.innerHeight * 0.5 - 24);
   const clampedX = Math.max(24, Math.min(window.innerWidth - 24, window.innerWidth * 0.5 + (nonLinearX / 15.0) * halfW * state.headGain));
   const clampedY = Math.max(24, Math.min(window.innerHeight - 24, window.innerHeight * 0.5 + (nonLinearY / 15.0) * halfH * state.headGain * state.pitchBoost));
-  const smoothX = filterX.filter(clampedX, now), smoothY = filterY.filter(clampedY, now);
-  if (Math.hypot(smoothX - state.gazeX, smoothY - state.gazeY) > APP_META.cursorSubPixelDeadzone) {
-    state.gazeX = smoothX; state.gazeY = smoothY;
-  }
+  state.targetGazeX = filterX.filter(clampedX, now);
+  state.targetGazeY = filterY.filter(clampedY, now);
 }
 
 function updateViewCrop() {
@@ -3910,8 +3933,16 @@ function updateCursorAndDwell(now) {
     ensureStepFocusInitialized(now); DOM.gazeProgressCircle.style.strokeDashoffset = 138; clearTileProgress(state.hoveredEl); return;
   }
   if (state.occlusionPaused) return;
-  if (Math.abs(state.gazeX - state.lastRenderedGazeX) >= 0.4 || Math.abs(state.gazeY - state.lastRenderedGazeY) >= 0.4) {
-    DOM.gazeCursor.style.transform = `translate3d(${state.gazeX.toFixed(1)}px, ${state.gazeY.toFixed(1)}px, 0)`;
+  /* 60/120-Hz Display-Interpolation: butterweiche Cursor-Bewegung zwischen Kamera-Frames */
+  const dtDisp = state.lastCursorFrameTime > 0 ? Math.max(0.004, Math.min(0.05, (now - state.lastCursorFrameTime) / 1000)) : 0.016;
+  state.lastCursorFrameTime = now;
+  const followRate = Math.max(7, 21 - state.stabilize * 10);
+  const interpAlpha = 1.0 - Math.exp(-followRate * dtDisp);
+  state.gazeX += (state.targetGazeX - state.gazeX) * interpAlpha;
+  state.gazeY += (state.targetGazeY - state.gazeY) * interpAlpha;
+
+  if (Math.abs(state.gazeX - state.lastRenderedGazeX) >= 0.15 || Math.abs(state.gazeY - state.lastRenderedGazeY) >= 0.15) {
+    DOM.gazeCursor.style.transform = `translate3d(${state.gazeX.toFixed(2)}px, ${state.gazeY.toFixed(2)}px, 0)`;
     state.lastRenderedGazeX = state.gazeX; state.lastRenderedGazeY = state.gazeY;
   }
   if (state.rectsDirty) refreshTargetRects();
@@ -4001,6 +4032,8 @@ function captureNeutralZeroPoint(showVisualFeedback = false) {
   state.stepPeakAbsYaw = 0; state.stepPeakAbsPitch = 0;
   state.lastStepHudState = ""; state.lastNeutralUiState = "";
   state.gazeX = window.innerWidth / 2; state.gazeY = window.innerHeight / 2;
+  state.targetGazeX = state.gazeX; state.targetGazeY = state.gazeY;
+  state.lastCursorFrameTime = performance.now(); state.lastTouchpadTime = performance.now();
   filterX.reset(); filterY.reset();
   updateStepHudVisuals(null, performance.now());
   updateNeutralIndicatorVisuals(0, 0, performance.now());
@@ -4028,17 +4061,19 @@ function triggerInstantZero(sourceLabel) {
 
 function toggleControlMode() {
   const now = performance.now();
-  const order = ["free", "step", "scan"];
+  const order = ["free", "touchpad", "step", "scan"];
   state.controlMode = order[(order.indexOf(state.controlMode) + 1) % order.length];
   state.candidateEl = null; state.blinkCount = 0; state.slowBlinkSince = 0; state.eyebrowSince = 0;
   state.dwellTriggeredForCurrentHover = false; BlinkUI.reset();
   state.highpassOffsetX = 0; state.highpassOffsetY = 0; state.lastHighpassTime = now; state.highpassHoldReason = "";
+  state.lastCursorFrameTime = now; state.lastTouchpadTime = now;
   if (state.controlMode === "step") {
     state.stepArmed = true; state.stepLockedUntil = now + 250; state.lastStepHudState = ""; state.stillSince = 0;
     ensureStepFocusInitialized(now); updateStepHudVisuals(null, now);
-  } else if (state.controlMode === "free") {
+  } else if (state.controlMode === "free" || state.controlMode === "touchpad") {
     state.holdAnchorX = 0; state.holdAnchorY = 0; state.holdIsLocked = true;
     state.gazeX = window.innerWidth / 2; state.gazeY = window.innerHeight / 2;
+    state.targetGazeX = state.gazeX; state.targetGazeY = state.gazeY;
     filterX.reset(); filterY.reset();
   }
   syncControlModeUI();
@@ -4077,7 +4112,7 @@ function executeSessionReset() {
   state.highpassEnabled = APP_META.defaultHighpassEnabled;
   state.highpassTauSec = APP_META.defaultHighpassTauSec;
   state.highpassOffsetX = 0; state.highpassOffsetY = 0; state.lastHighpassTime = 0; state.highpassHoldReason = "";
-  DOM.btnHighpassToggle.textContent = "Relativ-Hochpass: AN";
+  DOM.btnHighpassToggle.textContent = "Hochpass (Schritt): AN";
   DOM.btnHighpassToggle.classList.add("active-toggle");
   DOM.sliderHighpassTau.value = String(APP_META.defaultHighpassTauSec);
   DOM.valHighpassTau.textContent = `${APP_META.defaultHighpassTauSec.toFixed(1)} s`;
@@ -4107,8 +4142,8 @@ function executeSessionReset() {
   state.dryRun = APP_META.defaultDryRun;
   syncAudioModeUI();
 
-  state.poseMode = "strict2D"; DOM.btnPoseMixMode.textContent = "Tracking: 4-Pkt 2D (Streng)";
-  state.autoDriftComp = true; DOM.btnAutoDriftToggle.textContent = "Auto-Kissen-Drift: AN"; DOM.btnAutoDriftToggle.classList.add("active-toggle");
+  state.poseMode = "mean2D"; DOM.btnPoseMixMode.textContent = "Tracking: 4-Pkt 2D (Weich)";
+  state.autoDriftComp = true; DOM.btnAutoDriftToggle.textContent = "Auto-Drift (Schritt): AN"; DOM.btnAutoDriftToggle.classList.add("active-toggle");
   state.showFullMesh = !isMobileDevice; syncMeshButton();
   state.blinkWindowMs = APP_META.defaultBlinkWindowMs;
   DOM.sliderBlinkWindow.value = String(APP_META.defaultBlinkWindowMs); DOM.valBlinkWindow.textContent = `${APP_META.defaultBlinkWindowMs} ms`;
@@ -4287,17 +4322,17 @@ DOM.btnDryRunToggle.addEventListener("click", () => {
   logEvent(state.dryRun ? "Sprachausgabe (TTS) stummgeschaltet." : "Sprachausgabe (TTS) aktiviert.");
 });
 DOM.btnToggleMesh.addEventListener("click", () => { state.showFullMesh = !state.showFullMesh; syncMeshButton(); });
-DOM.btnPoseMixMode.addEventListener("click", (e) => { state.poseMode = state.poseMode === "strict2D" ? "mean2D" : "strict2D"; e.target.textContent = state.poseMode === "strict2D" ? "Tracking: 4-Pkt 2D (Streng)" : "Tracking: 4-Pkt 2D (Mittel)"; captureNeutralZeroPoint(false); });
+DOM.btnPoseMixMode.addEventListener("click", (e) => { state.poseMode = state.poseMode === "mean2D" ? "strict2D" : "mean2D"; e.target.textContent = state.poseMode === "mean2D" ? "Tracking: 4-Pkt 2D (Weich)" : "Tracking: 4-Pkt 2D (Streng)"; captureNeutralZeroPoint(false); });
 DOM.btnHighpassToggle.addEventListener("click", (e) => {
   state.highpassEnabled = !state.highpassEnabled;
   state.highpassOffsetX = 0; state.highpassOffsetY = 0; state.highpassHoldReason = "";
-  e.target.textContent = state.highpassEnabled ? "Relativ-Hochpass: AN" : "Relativ-Hochpass: AUS";
+  e.target.textContent = state.highpassEnabled ? "Hochpass (Schritt): AN" : "Hochpass (Schritt): AUS";
   e.target.classList.toggle("active-toggle", state.highpassEnabled);
   state.lastNeutralUiState = "";
   syncCursorVisibility();
-  logEvent(`Relativ-Hochpass-Filter ${state.highpassEnabled ? "aktiviert" : "deaktiviert"}.`);
+  logEvent(`Schritt-Hochpass ${state.highpassEnabled ? "aktiviert" : "deaktiviert"}.`);
 });
-DOM.btnAutoDriftToggle.addEventListener("click", (e) => { state.autoDriftComp = !state.autoDriftComp; e.target.textContent = state.autoDriftComp ? "Auto-Kissen-Drift: AN" : "Auto-Kissen-Drift: AUS"; e.target.classList.toggle("active-toggle", state.autoDriftComp); state.lastNeutralUiState = ""; });
+DOM.btnAutoDriftToggle.addEventListener("click", (e) => { state.autoDriftComp = !state.autoDriftComp; e.target.textContent = state.autoDriftComp ? "Auto-Drift (Schritt): AN" : "Auto-Drift (Schritt): AUS"; e.target.classList.toggle("active-toggle", state.autoDriftComp); state.lastNeutralUiState = ""; });
 document.querySelectorAll(".matrix-cell").forEach(el => el.addEventListener("click", () => triggerTarget(el, performance.now(), "Touch/Klick")));
 DOM.sliderHighpassTau.addEventListener("input", (e) => { state.highpassTauSec = parseFloat(e.target.value); DOM.valHighpassTau.textContent = `${state.highpassTauSec.toFixed(1)} s`; syncCursorVisibility(); });
 DOM.sliderHeadGain.addEventListener("input", (e) => { state.headGain = parseFloat(e.target.value); syncSensitivityUI(); syncCursorVisibility(); });
