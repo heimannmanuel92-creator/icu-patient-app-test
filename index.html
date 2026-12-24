@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <!--
-ICU-Speak Pro – v0.13.0 (Basis: v0.12.0 / v0.11.1 MediaPipe-Vollbasis)
+ICU-Speak Pro – v0.13.1 (Basis: v0.13.0)
 Stand: 2026-12-24
 Modus: Patienten-Kommunikation (Offline-First / Intermittierender Zimmer-Einsatz)
 Anwendungsplanung: Temporärer/intermittierender Einsatz am Krankenbett (Pflege, Ärzte, Angehörige); kein dauerhaftes Unattended-Monitoring, keine externe Alarmierung, striktes Zero-Storage (100 % RAM-only – keine Datenspeicherung auf dem Gerät).
@@ -19,7 +19,7 @@ Letzte Änderung (v0.12.0 – Prototyp-Härtung: Zero-Storage, Cross-Device iOS/
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="theme-color" content="#0B0F17" />
 <link rel="manifest" href="./manifest.webmanifest" />
-<title>ICU-Speak Pro v0.13.0 (Prototyp) – Offline-First Patienten-Kommunikation</title>
+<title>ICU-Speak Pro v0.13.1 (Prototyp) – Offline-First Patienten-Kommunikation</title>
 <style>
 :root {
   --bg-primary: #0B0F17;
@@ -1055,7 +1055,7 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
 
 <header>
   <div class="brand">
-    <span class="brand-badge dev-only-control">v0.13.0</span>
+    <span class="brand-badge dev-only-control">v0.13.1</span>
     <h1>ICU-Speak Pro – Patienten-Kommunikation</h1>
   </div>
   <div class="controls-group">
@@ -1342,14 +1342,14 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
       </div>
       <div style="margin-top:8px;">
         <div style="font-size:0.74rem; color:var(--text-secondary); margin-bottom:4px;">System- &amp; MediaPipe-Protokoll (letzte 40 Einträge):</div>
-        <div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.13.0 bereit (60Hz-Smooth-Cursor, Touchpad-Gleiter, Auto-Scanning, Duotone-Icons, Pflege/Arzt/Angehörige, Live-Frage &amp; 6 Sprachen – 100 % RAM-only).</div>
+        <div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.13.1 bereit (60Hz-Smooth-Cursor, Touchpad-Gleiter, Auto-Scanning, Duotone-Icons, Pflege/Arzt/Angehörige, Live-Frage &amp; 6 Sprachen – 100 % RAM-only).</div>
       </div>
     </section>
   </aside>
 </main>
 
 <footer class="app-footer">
-  <span>ICU-Speak Pro • Version <strong>v0.13.0</strong> (Prototyp) • Stand: 2026-12-24</span>
+  <span>ICU-Speak Pro • Version <strong>v0.13.1</strong> (Prototyp) • Stand: 2026-12-24</span>
   <span>Zero-Storage (100 % RAM-only) • Offline-First PWA • 6 Sprachen (DE, TR, RU, AR, PL, UK)</span>
 </footer>
 
@@ -1361,7 +1361,7 @@ const forceDebugMode = urlParams.get("debug") === "1";
 
 const APP_META = {
   name: "ICU-Speak Pro",
-  version: "0.13.0",
+  version: "0.13.1",
   stage: "Prototype",
   date: "2026-12-24",
   defaultLang: "de",
@@ -2095,7 +2095,7 @@ const state = {
   ],
   hasKeyLandmarks: false,
   lastTelemetryUpdate: 0, lastTeleEulerText: "", lastTeleDeltaText: "", lastTeleBlinkText: "",
-  logEntries: ["[System] ICU-Speak Pro v0.13.0 bereit (60Hz-Smooth-Cursor, Touchpad-Gleiter, Auto-Scanning, Duotone-Icons, Pflege/Arzt/Angehörige, Live-Frage & 6 Sprachen – 100 % RAM-only)."],
+  logEntries: ["[System] ICU-Speak Pro v0.13.1 bereit (60Hz-Smooth-Cursor, Touchpad-Gleiter, Auto-Scanning, Duotone-Icons, Pflege/Arzt/Angehörige, Live-Frage & 6 Sprachen – 100 % RAM-only)."],
   activeMenu: "main", hitCounter: 0, hoveredEl: null, hoverStart: null, focusEnterTime: 0,
   headGain: APP_META.defaultHeadGain, accelCurve: APP_META.defaultAccelCurve,
   pitchBoost: APP_META.defaultPitchBoost, stabilize: APP_META.defaultStabilize, poseDeadzone: APP_META.defaultHoldDeadzone,
@@ -3440,9 +3440,6 @@ function processMediaPipeResults(results, now) {
   const rawEquivYawDeg = normMoveX * APP_META.spanToEquivDeg;
   const rawEquivPitchDeg = normMoveY * APP_META.spanToEquivDeg;
 
-  let equivYawDeg = rawEquivYawDeg;
-  let equivPitchDeg = rawEquivPitchDeg;
-  state.highpassHoldReason = "";
   let equivYawDeg = rawEquivYawDeg;
   let equivPitchDeg = rawEquivPitchDeg;
   state.highpassHoldReason = "";
