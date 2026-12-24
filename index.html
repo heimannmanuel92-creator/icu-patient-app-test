@@ -2,20 +2,24 @@
 <html lang="de">
 <head>
 <!--
-ICU-Speak Pro – v0.11.1 (Basis: v0.11.0 / ICU-App_v0.11.0_2026-12-18.html)
-Stand: 2026-12-18
+ICU-Speak Pro – v0.12.0 (Basis: v0.11.1 / ICU-App_v0.11.1_2026-12-18.html)
+Stand: 2026-12-19
 Modus: Patienten-Kommunikation (Offline-First / Intermittierender Zimmer-Einsatz)
-Anwendungsplanung: Temporärer/intermittierender Einsatz durch Pflegekraft im Zimmer (z. B. kurzes Smartphone-Gespräch); kein dauerhaftes Unattended-Monitoring und keine externe Alarmierung.
-Letzte Änderung (v0.11.1 – Abnahme-Feinschliff: Modal-Tracking-Sperre, Smartphone-Direktstart, Kopf-Rückgängig & Clean-Mode-Reduktion):
-- [PFL-07] Offene Modale (10s-Einweisungskarte, Pflege-Schublade, Reset-Dialog) pausieren Kopf-Navigation, Dwell und 2×-Blinzeln auf dem Kachelfeld automatisch, sodass keine Fehlauslösungen im Hintergrund entstehen.
-- [PFL-09] Smartphone-Direktstart in der sauberen Patienten-Ansicht (Standard auf Mobilgeräten aktiv); Wechsel in die Voll-/Debug-Ansicht bleibt jederzeit mit 2 Tipps über „Pflege -> Voll-/Debug-Ansicht“ erreichbar.
-- [PAT-07] Rückgängig-Button im Bestätigungs-Overlay vollständig per Kopfsteuerung (Freier Fokus & Schritt-Modus) und 2×-Blinzeln erreichbar; während das Overlay offen ist, sind Hintergrund-Kacheln gesperrt und das Overlay bleibt bei aktiver Kamera ca. 3,2 s sichtbar.
-- [PAT-08] Deutsche Untermenü-Textleiste (inkl. doppeltem „← Hauptmenü“-Button) wird in der Patienten-Ansicht ausgeblendet und im 3-Schritt-Schmerz-Flow auf rein visuelle Fortschrittspunkte reduziert; oberer Luftnot-Streifen wird im Untermenü „Atmung & Tubus“ ausgeblendet (keine Doppelung).
-- Alle geschützten Kernfunktionen aus v0.11.0 (3-Schritt-Schmerz-Flow, Zero-Text-Icons, Bestätigungs- & TTS-Overlay, Hochpass-Blinzel-Schutz, Live-TTS Standard, Datenschutz-Reset-Overlay, Kompakte 1-Zeilen-Leiste, Pflege-Schublade, 1-Tap-Pause, 1-Schritt-Luftnot, 3 Triage-Paare, 10s-Demo, Wake-Lock, 4-Punkte-2D-Tracking, Occlusion-Backup & Nacht-Sanftmodus) bleiben unverändert erhalten.
+Anwendungsplanung: Temporärer/intermittierender Einsatz am Krankenbett (Pflege, Ärzte, Angehörige); kein dauerhaftes Unattended-Monitoring, keine externe Alarmierung, striktes Zero-Storage (100 % RAM-only – keine Datenspeicherung auf dem Gerät).
+Klinische Einsatzvoraussetzung: Der Patient muss kognitiv ausreichend wach und aufnahmefähig sein, um das Bedienprinzip zu verstehen und nachzuvollziehen, was von ihm erwartet wird (bei Unsicherheit erst 10s-Einweisung oder 2-Kachel-Triage JA/NEIN testen).
+Letzte Änderung (v0.12.0 – Prototyp-Härtung: Zero-Storage, Cross-Device iOS/Tablet, Offline-PWA & 6 Sprachen):
+- Strict Zero-Storage (100 % RAM-only): localStorage vollständig entfernt; weder Sprache noch Einstellungen noch Patienteneingaben werden dauerhaft gespeichert.
+- Cross-Device & iOS/iPadOS Safari Härtung: Automatischer stiller TTS-Audio-Unlock beim ersten Tippen, intelligente Stimmenauswahl (getVoices), webkit-playsinline, Safe-Area-Insets (Notch/Home-Bar) sowie scrollfreies Smartphone-Querformat- und Tablet-Layout.
+- Prototyp- & Offline-PWA-Unterstützung: Service-Worker-Registrierung (HTTPS/GitHub Pages) mit Offline-Cache für App & MediaPipe-Modell, Live-Anzeige von Offline-Cache & FPS in der Pflege-Schublade, `?debug=1`-Startoption und direkter Hinweis zur kognitiven Einsatzvoraussetzung.
+- Alle 6 Sprachen (DE Standard, TR, RU, AR inkl. RTL, PL, UK) und alle geschützten v0.11.1-Kernfunktionen bleiben unverändert erhalten.
 -->
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>ICU-Speak Pro v0.11.1 – MediaPipe Face Landmarker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#0B0F17" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<title>ICU-Speak Pro v0.12.0 (Prototyp) – Offline-First Patienten-Kommunikation</title>
 <style>
 :root {
   --bg-primary: #0B0F17;
@@ -30,6 +34,9 @@ Letzte Änderung (v0.11.1 – Abnahme-Feinschliff: Modal-Tracking-Sperre, Smartp
   --accent-danger: #EF4444;
   --accent-info: #38BDF8;
   --border-subtle: #27354F;
+  --ico-base: #E2E8F0;
+  --ico-soft: rgba(226, 232, 240, 0.24);
+  --ico-dark: #0B0F17;
   --radius-lg: 16px;
   --radius-md: 12px;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -50,6 +57,9 @@ body.night-soft-mode {
   --accent-danger: #B91C1C;
   --accent-info: #C28E5C;
   --border-subtle: #2E2219;
+  --ico-base: #DFC8AE;
+  --ico-soft: rgba(223, 200, 174, 0.22);
+  --ico-dark: #0A0705;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
@@ -59,9 +69,15 @@ body {
   color: var(--text-primary);
   font-family: var(--font-sans);
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow-x: hidden;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  -webkit-tap-highlight-color: transparent;
   transition: background-color 0.25s ease, color 0.25s ease;
 }
 
@@ -152,7 +168,7 @@ body.manual-paused #btnQuickDyspnea { opacity: 0.45; filter: saturate(0.6); }
   cursor: pointer;
   transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
 }
-.quick-dyspnea-btn svg { width: 32px; height: 32px; fill: none; stroke: var(--accent-danger); stroke-width: 2.7; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.quick-dyspnea-btn svg { width: 34px; height: 34px; flex-shrink: 0; }
 .quick-dyspnea-btn.gaze-hover {
   border-color: var(--accent-gaze) !important;
   background: rgba(239, 68, 68, 0.28) !important;
@@ -185,6 +201,43 @@ body.manual-paused #btnQuickDyspnea { opacity: 0.45; filter: saturate(0.6); }
 .drawer-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .drawer-grid button { min-height: 52px; font-size: 0.86rem; font-weight: 700; text-align: left; padding: 8px 12px; }
 .drawer-meta { font-size: 0.76rem; color: var(--text-secondary); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.drawer-clinical-note {
+  font-size: 0.76rem; line-height: 1.38; color: var(--text-secondary);
+  background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 10px; padding: 7px 10px;
+}
+.drawer-clinical-note strong { color: var(--text-primary); }
+.onboarding-clinical-note {
+  font-size: 0.78rem; line-height: 1.35; color: var(--text-secondary); text-align: center;
+  padding: 6px 10px; border-radius: 10px; background: rgba(148, 163, 184, 0.08);
+  border: 1px solid var(--border-subtle);
+}
+
+/* === v0.12.0: MEHRSPRACHIGKEIT (i18n) & RTL === */
+.lang-select-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.drawer-lang-section {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 10px; border-radius: 14px;
+  background: rgba(56, 189, 248, 0.06); border: 1px solid var(--border-subtle);
+}
+.drawer-lang-title {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  font-size: 0.78rem; color: var(--text-secondary); font-weight: 600;
+}
+.drawer-lang-title strong { color: var(--accent-info); font-weight: 700; }
+.lang-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.lang-pill {
+  min-height: 52px; padding: 6px 8px; border-radius: 12px;
+  border: 2px solid var(--border-subtle); background: var(--bg-surface-elevated); color: var(--text-primary);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font-size: 0.86rem; font-weight: 800; line-height: 1.15; text-align: center;
+}
+.lang-pill .lang-native { font-size: 0.74rem; font-weight: 500; color: var(--text-secondary); }
+.lang-pill.active { border-color: var(--accent-gaze); background: rgba(250, 204, 21, 0.20); color: #FEF08A; }
+.lang-pill.active .lang-native { color: #FEF9C3; }
+[dir="rtl"] .tile-badge-sub { right: auto; left: 9px; }
+[dir="rtl"] .tile-badge-sub svg,
+[dir="rtl"] .comm-tile.back-tile svg { transform: scaleX(-1); }
 
 /* === PFL-06: NONVERBALE 10-SEKUNDEN-EINWEISUNGSKARTE === */
 .onboarding-backdrop {
@@ -481,7 +534,35 @@ body.patient-clean-mode .pain-scale-panel { display: none !important; }
   transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
 }
 @media (max-width: 680px) { .comm-tile { min-height: 122px; padding: 14px 8px; } }
-.comm-tile svg { width: 48px; height: 48px; fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.comm-tile svg { width: 58px; height: 58px; fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.comm-tile svg.ico-duotone { stroke: none; }
+.patient-grid.triage-grid .comm-tile svg { width: 78px; height: 78px; }
+.confirm-main-icon svg { width: 64px; height: 64px; }
+.comm-tile.back-tile svg { width: 60px; height: 60px; }
+
+/* === PROTOTYP-HELFER: ICON-PRÜFGALERIE (ZERO-TEXT & OHNE-BRILLE) === */
+.icon-gallery-backdrop {
+  position: fixed; inset: 0; background: rgba(5, 8, 13, 0.88);
+  display: none; align-items: center; justify-content: center; padding: 14px; z-index: 1950;
+}
+.icon-gallery-backdrop.open { display: flex; }
+.icon-gallery-sheet {
+  width: 100%; max-width: 960px; max-height: 90vh; overflow-y: auto;
+  background: var(--bg-surface); border: 2px solid var(--accent-info); border-radius: 20px;
+  padding: 16px; display: flex; flex-direction: column; gap: 12px;
+  box-shadow: 0 22px 58px rgba(0, 0, 0, 0.75);
+}
+.icon-gallery-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.icon-gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
+.icon-gallery-card {
+  background: var(--bg-surface-elevated); border: 2px solid var(--border-subtle); border-radius: 14px;
+  padding: 12px 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  text-align: center;
+}
+.icon-gallery-card svg { width: 58px; height: 58px; display: block; transition: filter 0.15s ease; }
+.icon-gallery-card .g-label { font-size: 0.78rem; font-weight: 700; color: var(--text-primary); line-height: 1.2; }
+.icon-gallery-grid.sim-blur .icon-gallery-card svg { filter: blur(2.2px); }
+.icon-gallery-grid.sim-zerotext .icon-gallery-card .g-label { visibility: hidden; height: 0; overflow: hidden; }
 .comm-tile .label { font-size: 1.12rem; font-weight: 700; line-height: 1.2; color: var(--text-primary); }
 .comm-tile .sub-num {
   font-size: 0.92rem; font-weight: 800; padding: 2px 10px; border-radius: 999px;
@@ -666,6 +747,26 @@ body.patient-clean-mode #commCard {
 body.patient-clean-mode #dynamicCommGrid { flex: 1; align-content: stretch; }
 body.patient-clean-mode .comm-tile { min-height: 118px; height: 100%; padding: 12px 8px; }
 body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
+
+/* === CROSS-DEVICE: TABLETS & SMARTPHONE-QUERFORMAT (SCROLLFREI) === */
+@media (min-width: 768px) and (max-width: 1180px) {
+  body.patient-clean-mode .patient-grid { grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  body.patient-clean-mode .comm-tile svg { width: 68px; height: 68px; }
+  body.patient-clean-mode .comm-tile .label { font-size: 1.24rem; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  body.patient-clean-mode .patient-compact-bar { padding: 4px 8px; gap: 6px; }
+  body.patient-clean-mode .compact-btn { min-height: 40px; padding: 4px 6px; font-size: 0.76rem; }
+  body.patient-clean-mode main { padding: 4px 8px; min-height: calc(100dvh - 50px); }
+  body.patient-clean-mode #commCard { padding: 6px; min-height: calc(100dvh - 58px); }
+  body.patient-clean-mode .quick-dyspnea-btn { min-height: 40px; padding: 4px 12px; margin-bottom: 6px; font-size: 0.96rem; }
+  body.patient-clean-mode .quick-dyspnea-btn svg { width: 28px; height: 28px; }
+  body.patient-clean-mode .patient-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  body.patient-clean-mode .comm-tile { min-height: 76px; padding: 8px 6px; gap: 5px; }
+  body.patient-clean-mode .comm-tile svg { width: 40px; height: 40px; }
+  body.patient-clean-mode .comm-tile .label { font-size: 0.94rem; }
+  body.patient-clean-mode .patient-grid.triage-grid .comm-tile { min-height: 150px; }
+}
 </style>
 </head>
 <body>
@@ -701,6 +802,18 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
     <div class="drawer-meta">
       <span id="drawerWakeLockStatus">Display-Wachschutz: Bereit</span>
       <span id="drawerOrientStatus">Ausrichtung: Frei</span>
+      <span id="drawerOfflineStatus">Offline-Cache: Prüfe...</span>
+      <span id="drawerProtoStatus">Prototyp • Zero-Storage (RAM)</span>
+    </div>
+    <div class="drawer-clinical-note">
+      <strong>Voraussetzung:</strong> Patient ist kognitiv ausreichend wach und versteht, was erwartet wird (Tipp: erst 10s-Demo oder 2-Kachel-Triage JA/NEIN kurz testen).
+    </div>
+    <div class="drawer-lang-section">
+      <div class="drawer-lang-title">
+        <span>Patienten-Sprache</span>
+        <strong id="drawerLangCurrent">DE – Deutsch (Standard)</strong>
+      </div>
+      <div class="lang-pills" id="drawerLangPills" role="group" aria-label="Sprache der Patienten-Kacheln wählen"></div>
     </div>
     <div class="drawer-grid">
       <button type="button" id="btnDrawerCamToggle">Kamera starten</button>
@@ -711,7 +824,7 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
       <button type="button" id="btnDrawerNightToggle">Nacht-Sanftmodus</button>
       <button type="button" id="btnDrawerOnboarding" class="info-toggle">10s-Demo zeigen</button>
       <button type="button" id="btnDrawerOrientLock">Ausrichtung sperren</button>
-      <button type="button" id="btnDrawerExitClean">Voll-/Debug-Ansicht</button>
+      <button type="button" id="btnDrawerExitClean" class="info-toggle">🛠 Prototyp / Debug-Ansicht</button>
       <button type="button" id="btnDrawerReset" class="danger-btn">Patientenwechsel-Reset</button>
     </div>
   </div>
@@ -757,6 +870,9 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
       <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/></svg>
     </div>
+    <div class="onboarding-clinical-note">
+      Hinweis für Begleitperson: Voraussetzung ist, dass der Patient kognitiv versteht, was von ihm erwartet wird (kurz per JA/NEIN oder Fingertipp prüfen).
+    </div>
     <button type="button" id="btnCloseOnboarding" class="onboarding-close-btn" aria-label="Einweisung schließen">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>
       <span>OK</span>
@@ -766,7 +882,7 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
 
 <div class="reorientation-bar" id="reorientationBar" aria-label="Orientierung">
   <span class="reorient-time" id="reorientTime">--:-- • Lade Uhrzeit...</span>
-  <span class="reorient-msg">Sie sind auf der Intensivstation – Sie sind in Sicherheit.</span>
+  <span class="reorient-msg" id="reorientMsg">Sie sind auf der Intensivstation – Sie sind in Sicherheit.</span>
 </div>
 
 <div id="blinkHud" class="blink-hud" aria-live="polite" aria-hidden="true">
@@ -799,7 +915,7 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
     <div id="confirmLabelText" class="confirm-label-text">Auswahl bestätigt</div>
     <button type="button" id="btnUndoLastSelection" class="confirm-undo-btn gaze-target" data-label="Rückgängig" data-action="undoLast" title="Versehentliche Auswahl sofort zurücknehmen">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-      <span>Rückgängig</span>
+      <span id="confirmUndoText">Rückgängig</span>
     </button>
   </div>
 </div>
@@ -821,13 +937,33 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
   </div>
 </div>
 
+<!-- Prototyp-Helfer: Icon-Prüfgalerie (Zero-Text & Ohne-Brille-Test) -->
+<div id="iconGalleryModal" class="icon-gallery-backdrop" role="dialog" aria-modal="true" aria-labelledby="iconGalleryTitle">
+  <div class="icon-gallery-sheet">
+    <div class="drawer-header">
+      <h3 id="iconGalleryTitle">Icon-Prüfgalerie (Zero-Text &amp; 50-cm-Check)</h3>
+      <button type="button" id="btnCloseIconGallery" style="min-height:48px; padding:6px 14px; font-weight:700;">Schließen</button>
+    </div>
+    <div class="icon-gallery-controls">
+      <button type="button" id="btnGalleryZeroText" class="info-toggle">Zero-Text-Test: AUS</button>
+      <button type="button" id="btnGalleryBlur">Ohne-Brille-Simulation: AUS</button>
+      <span style="font-size:0.78rem; color:var(--text-secondary);">Prüfe, ob jedes Symbol auch ohne Text und leicht unscharf sofort eindeutig ist.</span>
+    </div>
+    <div id="iconGalleryGrid" class="icon-gallery-grid"></div>
+  </div>
+</div>
+
 <header>
   <div class="brand">
-    <span class="brand-badge dev-only-control">v0.11.1</span>
+    <span class="brand-badge dev-only-control">v0.12.0</span>
     <h1>ICU-Speak Pro – Patienten-Kommunikation</h1>
   </div>
   <div class="controls-group">
     <select id="cameraSelect" class="dev-only-control" title="Kamera auswählen"><option value="">Kameras werden gesucht...</option></select>
+    <div class="lang-select-wrap">
+      <label for="langSelect" style="font-size:0.8rem; color:var(--text-secondary); font-weight:600;">Sprache:</label>
+      <select id="langSelect" aria-label="Sprache der Patienten-Kacheln wählen"></select>
+    </div>
     <button type="button" class="primary" id="btnStartCamera">Kamera starten</button>
     <button type="button" id="btnManualPauseHeader" title="Eingabe beim Umdrehen oder Weiterreichen kurz pausieren">Pause: AUS</button>
     <button type="button" class="dev-only-control" id="btnDelegateToggle" title="Zwischen GPU und CPU umschalten">Engine: GPU</button>
@@ -935,8 +1071,8 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
       </div>
 
       <button type="button" id="btnQuickDyspnea" class="quick-dyspnea-btn gaze-target" data-label="Luftnot / Beklemmung" data-speak="Ich bekomme schlecht Luft." data-icon="lungs">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v7"/><path d="M12 10c-2 0-4 1-5.5 3S4 18 6 20s4.5 1 5.5-2"/><path d="M12 10c2 0 4 1 5.5 3S20 18 18 20s-4.5 1-5.5-2"/></svg>
-        <span>Luftnot</span>
+        <span id="quickDyspneaIcon" aria-hidden="true" style="display:inline-flex;"></span>
+        <span id="quickDyspneaText">Luftnot</span>
       </button>
 
       <div class="patient-grid" id="dynamicCommGrid"></div>
@@ -973,7 +1109,7 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
         <span style="font-family:var(--font-mono); font-size:0.8rem; color:var(--accent-ok);" id="fpsCounter">0 FPS</span>
       </div>
       <div class="video-stage" id="videoStage">
-        <video id="webcamVideo" autoplay playsinline muted></video>
+        <video id="webcamVideo" autoplay playsinline webkit-playsinline muted></video>
         <canvas id="debugCanvas" width="480" height="360"></canvas>
         <div class="video-overlay-hint" id="videoOverlayHint">
           <strong>Kamera-Vorschau inaktiv</strong>
@@ -987,8 +1123,9 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
         <button type="button" id="btnAutoDriftToggle" class="active-toggle">Auto-Kissen-Drift: AN</button>
         <button type="button" id="btnCenterHeadSecondary" class="warn-toggle" style="grid-column: span 2;">Nullpunkt jetzt setzen</button>
       </div>
-      <div style="margin-top:6px;">
-        <button type="button" id="btnExportEval" class="info-toggle" style="width:100%; min-height:44px; font-size:0.8rem;">Evaluations-Export (anonymisiert, JSON)</button>
+      <div style="margin-top:6px; display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+        <button type="button" id="btnExportEval" class="info-toggle" style="min-height:44px; font-size:0.78rem;">Evaluations-Export (JSON)</button>
+        <button type="button" id="btnOpenIconGallery" class="warn-toggle" style="min-height:44px; font-size:0.78rem;">🔍 Icon-Prüfgalerie</button>
       </div>
       <div class="telemetry-grid" style="margin-top:9px;">
         <div class="tele-item">
@@ -1073,29 +1210,33 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
       </div>
       <div style="margin-top:8px;">
         <div style="font-size:0.74rem; color:var(--text-secondary); margin-bottom:4px;">System- &amp; MediaPipe-Protokoll (letzte 40 Einträge):</div>
-        <div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.11.1 bereit (Modal-Tracking-Sperre, Smartphone-Direktstart, Kopf-Rückgängig &amp; Clean-Mode-Reduktion).</div>
+        <div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.12.0 bereit (MediaPipe 4-Pkt-2D-Basis + 6-Sprachen-Modul DE/TR/RU/AR/PL/UK).</div>
       </div>
     </section>
   </aside>
 </main>
 
 <footer class="app-footer">
-  <span>ICU-Speak Pro • Version <strong>v0.11.1</strong> • Stand: 2026-12-18</span>
-  <span>Offline-First / Intermittierender Zimmer-Einsatz • Lokale Verarbeitung (kein Cloud-Versand).</span>
+  <span>ICU-Speak Pro • Version <strong>v0.12.0</strong> (Prototyp) • Stand: 2026-12-19</span>
+  <span>Zero-Storage (100 % RAM-only) • Offline-First PWA • 6 Sprachen (DE, TR, RU, AR, PL, UK)</span>
 </footer>
 
 <script type="module">
 /* === 1. CONFIG & VERSION === */
 const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "") || window.innerWidth < 768;
+const urlParams = new URLSearchParams(window.location.search || "");
+const forceDebugMode = urlParams.get("debug") === "1";
 
 const APP_META = {
   name: "ICU-Speak Pro",
-  version: "0.11.1",
-  stage: "Release",
-  date: "2026-12-18",
+  version: "0.12.0",
+  stage: "Prototype",
+  date: "2026-12-19",
+  defaultLang: "de",
+  zeroStorage: true,
   usageMode: "intermittent",
   defaultDryRun: false,
-  defaultPatientCleanMode: isMobileDevice,
+  defaultPatientCleanMode: isMobileDevice && !forceDebugMode,
   defaultHeadGain: 1.00,
   defaultAccelCurve: 1.15,
   defaultPitchBoost: 1.35,
@@ -1130,7 +1271,159 @@ const APP_META = {
   slowFrameLimit: 5
 };
 
-const STORAGE_KEY_BLINK_WINDOW = "icu_speak_blink_window_ms";
+const LANG_ORDER = ["de", "tr", "ru", "ar", "pl", "uk"];
+const I18N = {
+  de: {
+    code: "DE", nativeName: "Deutsch", deName: "Deutsch (Standard)", ttsLang: "de-DE", locale: "de-DE", dir: "ltr",
+    reorientMsg: "Sie sind auf der Intensivstation – Sie sind in Sicherheit.",
+    timePhases: ["Nacht", "Morgen", "Tag", "Abend"], clockSuffix: "Uhr",
+    quickDyspneaLabel: "Luftnot", quickDyspneaFull: "Luftnot / Beklemmung", quickDyspneaSpeak: "Ich bekomme schlecht Luft.",
+    confirmDefault: "Auswahl bestätigt", undo: "Rückgängig",
+    painIntensityTitle: "Wie stark?", painCharTitle: "Art?", painStrengthSpeak: "Stärke {nrs} von 10",
+    painGenericLabel: "Schmerz", painGenericSpeak: "Ich habe Schmerzen.", back: "Zurück",
+    menus: {
+      main: { title: "Hauptmenü (6 Kacheln – sprachneutral)", items: ["Atmung & Tubus", "Schmerz", "Lagerung & Komfort", "Pflege & Bedürfnisse", "Ja / Nein & Hilfe", "Angehörige & Info"] },
+      breathing: { title: "Atmung & Tubus", items: [["Luftnot / Beklemmung", "Ich bekomme schlecht Luft."], ["Absaugen / Schleim", "Bitte absaugen, ich habe Schleim."], ["Tubus drückt", "Der Schlauch drückt oder stört mich."], ["Hustenreiz", "Ich habe starken Hustenreiz."], ["Atemhilfe prüfen", "Bitte die Beatmung prüfen."], ["Zurück", "Zurück"]] },
+      pain: { title: "Schmerz (1/3): Wo?", items: [["Kopf / Gesicht", "Ich habe Schmerzen am Kopf."], ["Hals / Tubus", "Ich habe Schmerzen im Hals oder am Schlauch."], ["Brust / Thorax", "Ich habe Schmerzen in der Brust."], ["Bauch", "Ich habe Schmerzen im Bauch."], ["Rücken / Beine", "Ich habe Schmerzen am Rücken oder in den Beinen."], ["Zurück", "Zurück"]] },
+      painIntensity: { title: "Schmerz (2/3): Wie stark?", items: ["Leicht", "Mäßig", "Mittel", "Stark", "Sehr stark", "Zurück"] },
+      painChar: { title: "Schmerz (3/3): Wie fühlt es sich an?", items: ["Stechend", "Drückend", "Brennend", "Tubusdruck", "Sofort melden", "Zurück"] },
+      comfort: { title: "Lagerung & Komfort", items: [["Kopf höher", "Bitte das Kopfteil höher stellen."], ["Kopf tiefer", "Bitte das Kopfteil tiefer stellen."], ["Zur Seite drehen", "Bitte drehen Sie mich zur Seite."], ["Mir ist kalt", "Mir ist kalt, bitte eine Decke."], ["Mir ist warm", "Mir ist zu warm."], ["Zurück", "Zurück"]] },
+      care: { title: "Pflege & Bedürfnisse", items: [["Mund befeuchten", "Mein Mund ist trocken, bitte befeuchten."], ["Durst", "Ich habe Durst."], ["Übelkeit", "Mir ist übel."], ["Stuhlgang / Urin", "Ich muss auf die Toilette oder die Pfanne."], ["Licht dimmen", "Bitte das Licht dimmen."], ["Zurück", "Zurück"]] },
+      quick: { title: "Ja / Nein & Hilfe", items: [["JA", "Ja."], ["NEIN", "Nein."], ["Hilfe rufen", "Ich brauche bitte sofort Hilfe."], ["Nicht verstanden", "Ich habe das nicht verstanden."], ["Danke", "Vielen Dank."], ["Zurück", "Zurück"]] },
+      info: { title: "Angehörige & Info", items: [["Wann kommt Besuch?", "Wann kommt mein Besuch?"], ["Wie spät ist es?", "Wie spät ist es?"], ["Wo bin ich?", "Wo bin ich gerade?"], ["Telefon / Nachricht", "Können Sie meine Familie anrufen?"], ["Arzt sprechen", "Ich möchte bitte mit dem Arzt sprechen."], ["Zurück", "Zurück"]] }
+    },
+    triage: {
+      yesno: [["JA", "Ja."], ["NEIN", "Nein."]],
+      helppain: [["HILFE", "Ich brauche bitte sofort Hilfe."], ["SCHMERZ", "Ich habe Schmerzen."]],
+      dyspneapain: [["LUFTNOT", "Ich bekomme schlecht Luft."], ["SCHMERZ", "Ich habe Schmerzen."]]
+    }
+  },
+  tr: {
+    code: "TR", nativeName: "Türkçe", deName: "Türkisch", ttsLang: "tr-TR", locale: "tr-TR", dir: "ltr",
+    reorientMsg: "Yoğun bakım ünitesindesiniz – güvendesiniz.",
+    timePhases: ["Gece", "Sabah", "Gündüz", "Akşam"], clockSuffix: "",
+    quickDyspneaLabel: "Nefes darlığı", quickDyspneaFull: "Nefes darlığı", quickDyspneaSpeak: "Nefes almakta zorlanıyorum.",
+    confirmDefault: "Seçim onaylandı", undo: "Geri al",
+    painIntensityTitle: "Ne kadar şiddetli?", painCharTitle: "Türü?", painStrengthSpeak: "Şiddet 10 üzerinden {nrs}",
+    painGenericLabel: "Ağrı", painGenericSpeak: "Ağrım var.", back: "Geri",
+    menus: {
+      main: { title: "Ana Menü", items: ["Nefes & Tüp", "Ağrı", "Pozisyon & Konfor", "Bakım & İhtiyaçlar", "Evet / Hayır & Yardım", "Aile & Bilgi"] },
+      breathing: { title: "Nefes & Tüp", items: [["Nefes darlığı", "Nefes almakta zorlanıyorum."], ["Balgam / Aspirasyon", "Balgamım var, lütfen temizleyin."], ["Tüp rahatsız ediyor", "Tüp baskı yapıyor veya rahatsız ediyor."], ["Öksürük", "Çok öksürmek istiyorum."], ["Cihazı kontrol et", "Lütfen solunum cihazını kontrol edin."], ["Geri", "Geri"]] },
+      pain: { title: "Ağrı (1/3): Nerede?", items: [["Baş / Yüz", "Başımda ağrı var."], ["Boğaz / Tüp", "Boğazımda veya tüpte ağrı var."], ["Göğüs", "Göğsümde ağrı var."], ["Karın", "Karnımda ağrı var."], ["Sırt / Bacaklar", "Sırtımda veya bacaklarımda ağrı var."], ["Geri", "Geri"]] },
+      painIntensity: { title: "Ağrı (2/3): Ne kadar şiddetli?", items: ["Hafif", "Az-Orta", "Orta", "Şiddetli", "Çok şiddetli", "Geri"] },
+      painChar: { title: "Ağrı (3/3): Nasıl hissediliyor?", items: ["Batıcı", "Baskılayıcı", "Yanıcı", "Tüp baskısı", "Hemen bildir", "Geri"] },
+      comfort: { title: "Pozisyon & Konfor", items: [["Başı yükselt", "Lütfen yatağın başını yükseltin."], ["Başı indir", "Lütfen yatağın başını indirin."], ["Yana çevir", "Lütfen beni yana çevirin."], ["Üşüyorum", "Üşüyorum, lütfen battaniye verin."], ["Sıcakladım", "Çok sıcakladım."], ["Geri", "Geri"]] },
+      care: { title: "Bakım & İhtiyaçlar", items: [["Ağzımı ıslat", "Ağzım kurudu, lütfen ıslatın."], ["Susadım", "Susadım."], ["Mide bulantısı", "Midem bulanıyor."], ["Tuvalet / Ördek", "Tuvalete ihtiyacım var."], ["Işığı kıs", "Lütfen ışığı kısın."], ["Geri", "Geri"]] },
+      quick: { title: "Evet / Hayır & Yardım", items: [["EVET", "Evet."], ["HAYIR", "Hayır."], ["Yardım çağır", "Lütfen hemen yardıma ihtiyacım var."], ["Anlamadım", "Anlamadım."], ["Teşekkürler", "Çok teşekkür ederim."], ["Geri", "Geri"]] },
+      info: { title: "Aile & Bilgi", items: [["Ziyaretçi ne zaman?", "Ziyaretçim ne zaman gelecek?"], ["Saat kaç?", "Saat kaç?"], ["Neredeyim?", "Şu an neredeyim?"], ["Ailemi ara", "Ailemi arayabilir misiniz?"], ["Doktorla görüş", "Doktorla görüşmek istiyorum."], ["Geri", "Geri"]] }
+    },
+    triage: {
+      yesno: [["EVET", "Evet."], ["HAYIR", "Hayır."]],
+      helppain: [["YARDIM", "Lütfen hemen yardıma ihtiyacım var."], ["AĞRI", "Ağrım var."]],
+      dyspneapain: [["NEFES DARLIĞI", "Nefes almakta zorlanıyorum."], ["AĞRI", "Ağrım var."]]
+    }
+  },
+  ru: {
+    code: "RU", nativeName: "Русский", deName: "Russisch", ttsLang: "ru-RU", locale: "ru-RU", dir: "ltr",
+    reorientMsg: "Вы в отделении интенсивной терапии – вы в безопасности.",
+    timePhases: ["Ночь", "Утро", "День", "Вечер"], clockSuffix: "",
+    quickDyspneaLabel: "Не хватает воздуха", quickDyspneaFull: "Одышка / не хватает воздуха", quickDyspneaSpeak: "Мне трудно дышать.",
+    confirmDefault: "Выбор подтверждён", undo: "Отменить",
+    painIntensityTitle: "Насколько сильно?", painCharTitle: "Характер?", painStrengthSpeak: "Сила боли {nrs} из 10",
+    painGenericLabel: "Боль", painGenericSpeak: "У меня болит.", back: "Назад",
+    menus: {
+      main: { title: "Главное меню", items: ["Дыхание и трубка", "Боль", "Положение и комфорт", "Уход и нужды", "Да / Нет и помощь", "Семья и инфо"] },
+      breathing: { title: "Дыхание и трубка", items: [["Не хватает воздуха", "Мне трудно дышать."], ["Мокрота / отсос", "Пожалуйста, уберите мокроту."], ["Трубка мешает", "Трубка давит или мешает мне."], ["Хочется кашлять", "У меня сильный позыв к кашлю."], ["Проверить аппарат", "Пожалуйста, проверьте аппарат ИВЛ."], ["Назад", "Назад"]] },
+      pain: { title: "Боль (1/3): Где?", items: [["Голова / Лицо", "У меня болит голова."], ["Горло / Трубка", "У меня болит горло или трубка."], ["Грудь", "У меня болит грудь."], ["Живот", "У меня болит живот."], ["Спина / Ноги", "У меня болит спина или ноги."], ["Назад", "Назад"]] },
+      painIntensity: { title: "Боль (2/3): Насколько сильно?", items: ["Слабая", "Умеренная", "Средняя", "Сильная", "Очень сильная", "Назад"] },
+      painChar: { title: "Боль (3/3): Какая боль?", items: ["Колющая", "Давящая", "Жгучая", "Давление трубки", "Сообщить сразу", "Назад"] },
+      comfort: { title: "Положение и комфорт", items: [["Поднять голову", "Пожалуйста, поднимите изголовье."], ["Опустить голову", "Пожалуйста, опустите изголовье."], ["Повернуть на бок", "Пожалуйста, поверните меня на бок."], ["Мне холодно", "Мне холодно, нужно одеяло."], ["Мне жарко", "Мне слишком жарко."], ["Назад", "Назад"]] },
+      care: { title: "Уход и нужды", items: [["Увлажнить рот", "Во рту сухо, пожалуйста, увлажните."], ["Жажда", "Я хочу пить."], ["Тошнота", "Меня тошнит."], ["Туалет / Судно", "Мне нужно в туалет."], ["Приглушить свет", "Пожалуйста, приглушите свет."], ["Назад", "Назад"]] },
+      quick: { title: "Да / Нет и помощь", items: [["ДА", "Да."], ["НЕТ", "Нет."], ["Позвать помощь", "Мне срочно нужна помощь."], ["Не понял(а)", "Я не понял."], ["Спасибо", "Большое спасибо."], ["Назад", "Назад"]] },
+      info: { title: "Семья и инфо", items: [["Когда посетители?", "Когда придут посетители?"], ["Который час?", "Который сейчас час?"], ["Где я?", "Где я нахожусь?"], ["Позвонить семье", "Вы можете позвонить моей семье?"], ["Поговорить с врачом", "Я хочу поговорить с врачом."], ["Назад", "Назад"]] }
+    },
+    triage: {
+      yesno: [["ДА", "Да."], ["НЕТ", "Нет."]],
+      helppain: [["ПОМОЩЬ", "Мне срочно нужна помощь."], ["БОЛЬ", "У меня болит."]],
+      dyspneapain: [["ОДЫШКА", "Мне трудно дышать."], ["БОЛЬ", "У меня болит."]]
+    }
+  },
+  ar: {
+    code: "AR", nativeName: "العربية", deName: "Arabisch", ttsLang: "ar-SA", locale: "ar-SA", dir: "rtl",
+    reorientMsg: "أنت في وحدة العناية المركزة – أنت بأمان.",
+    timePhases: ["ليل", "صباح", "نهار", "مساء"], clockSuffix: "",
+    quickDyspneaLabel: "ضيق في التنفس", quickDyspneaFull: "ضيق في التنفس", quickDyspneaSpeak: "أشعر بضيق في التنفس.",
+    confirmDefault: "تم تأكيد الاختيار", undo: "تراجع",
+    painIntensityTitle: "ما مدى الشدة؟", painCharTitle: "النوع؟", painStrengthSpeak: "شدة الألم {nrs} من 10",
+    painGenericLabel: "ألم", painGenericSpeak: "أشعر بألم.", back: "رجوع",
+    menus: {
+      main: { title: "القائمة الرئيسية", items: ["التنفس والأنبوب", "ألم", "الوضعية والراحة", "العناية والاحتياجات", "نعم / لا ومساعدة", "العائلة ومعلومات"] },
+      breathing: { title: "التنفس والأنبوب", items: [["ضيق في التنفس", "أشعر بضيق في التنفس."], ["شفط / بلغم", "لدي بلغم، أرجو الشفط."], ["الأنبوب يضغط", "الأنبوب يضغط أو يزعجني."], ["رغبة في السعال", "أشعر برغبة شديدة في السعال."], ["فحص جهاز التنفس", "يرجى فحص جهاز التنفس."], ["رجوع", "رجوع"]] },
+      pain: { title: "الألم (1/3): أين؟", items: [["الرأس / الوجه", "لدي ألم في الرأس."], ["الحلق / الأنبوب", "لدي ألم في الحلق أو الأنبوب."], ["الصدر", "لدي ألم في الصدر."], ["البطن", "لدي ألم في البطن."], ["الظهر / الساقين", "لدي ألم في الظهر أو الساقين."], ["رجوع", "رجوع"]] },
+      painIntensity: { title: "الألم (2/3): ما مدى الشدة؟", items: ["خفيف", "معتدل", "متوسط", "شديد", "شديد جداً", "رجوع"] },
+      painChar: { title: "الألم (3/3): كيف تشعر به؟", items: ["واخز", "ضاغط", "حارق", "ضغط الأنبوب", "إبلاغ فوراً", "رجوع"] },
+      comfort: { title: "الوضعية والراحة", items: [["رفع الرأس", "يرجى رفع رأس السرير."], ["خفض الرأس", "يرجى خفض رأس السرير."], ["التقليب على الجانب", "يرجى تقليبي على الجانب."], ["أشعر بالبرد", "أشعر بالبرد، أريد بطانية."], ["أشعر بالحر", "أشعر بالحر الشديد."], ["رجوع", "رجوع"]] },
+      care: { title: "العناية والاحتياجات", items: [["ترطيب الفم", "فمي جاف، يرجى ترطيبه."], ["عطش", "أشعر بالعطش."], ["غثيان", "أشعر بالغثيان."], ["حمام / قضاء حاجة", "أحتاج إلى قضاء الحاجة."], ["خفت الإضاءة", "يرجى خفت الإضاءة."], ["رجوع", "رجوع"]] },
+      quick: { title: "نعم / لا ومساعدة", items: [["نعم", "نعم."], ["لا", "لا."], ["طلب مساعدة", "أحتاج إلى مساعدة فوراً."], ["لم أفهم", "لم أفهم ذلك."], ["شكراً", "شكراً جزيلاً."], ["رجوع", "رجوع"]] },
+      info: { title: "العائلة ومعلومات", items: [["متى الزيارة؟", "متى ستأتي الزيارة؟"], ["كم الساعة؟", "كم الساعة الآن؟"], ["أين أنا؟", "أين أنا الآن؟"], ["اتصال بالعائلة", "هل يمكنكم الاتصال بعائلتي؟"], ["التحدث مع الطبيب", "أريد التحدث مع الطبيب."], ["رجوع", "رجوع"]] }
+    },
+    triage: {
+      yesno: [["نعم", "نعم."], ["لا", "لا."]],
+      helppain: [["مساعدة", "أحتاج إلى مساعدة فوراً."], ["ألم", "أشعر بألم."]],
+      dyspneapain: [["ضيق تنفس", "أشعر بضيق في التنفس."], ["ألم", "أشعر بألم."]]
+    }
+  },
+  pl: {
+    code: "PL", nativeName: "Polski", deName: "Polnisch", ttsLang: "pl-PL", locale: "pl-PL", dir: "ltr",
+    reorientMsg: "Jesteś na oddziale intensywnej terapii – jesteś bezpieczny.",
+    timePhases: ["Noc", "Rano", "Dzień", "Wieczór"], clockSuffix: "",
+    quickDyspneaLabel: "Duszność", quickDyspneaFull: "Duszność / brak tchu", quickDyspneaSpeak: "Mam trudności z oddychaniem.",
+    confirmDefault: "Wybór potwierdzony", undo: "Cofnij",
+    painIntensityTitle: "Jak silny?", painCharTitle: "Rodzaj?", painStrengthSpeak: "Siła bólu {nrs} na 10",
+    painGenericLabel: "Ból", painGenericSpeak: "Odczuwam ból.", back: "Wstecz",
+    menus: {
+      main: { title: "Menu główne", items: ["Oddech i rurka", "Ból", "Pozycja i komfort", "Opieka i potrzeby", "Tak / Nie i pomoc", "Rodzina i info"] },
+      breathing: { title: "Oddech i rurka", items: [["Duszność", "Mam trudności z oddychaniem."], ["Odsysanie / śluz", "Proszę odessać śluz."], ["Rurka uciska", "Rurka uciska lub przeszkadza."], ["Kaszel", "Chce mi się mocno kaszleć."], ["Sprawdź respirator", "Proszę sprawdzić respirator."], ["Wstecz", "Wstecz"]] },
+      pain: { title: "Ból (1/3): Gdzie?", items: [["Głowa / Twarz", "Boli mnie głowa."], ["Gardło / Rurka", "Boli mnie gardło lub rurka."], ["Klatka piersiowa", "Boli mnie w klatce piersiowej."], ["Brzuch", "Boli mnie brzuch."], ["Plecy / Nogi", "Bolą mnie plecy lub nogi."], ["Wstecz", "Wstecz"]] },
+      painIntensity: { title: "Ból (2/3): Jak silny?", items: ["Lekki", "Umiarkowany", "Średni", "Silny", "Bardzo silny", "Wstecz"] },
+      painChar: { title: "Ból (3/3): Jaki to ból?", items: ["Kłujący", "Uciskający", "Piekący", "Ucisk rurki", "Zgłoś teraz", "Wstecz"] },
+      comfort: { title: "Pozycja i komfort", items: [["Głowa wyżej", "Proszę podnieść wezgłowie."], ["Głowa niżej", "Proszę obniżyć wezgłowie."], ["Obrót na bok", "Proszę obrócić mnie na bok."], ["Zimno mi", "Zimno mi, proszę o koc."], ["Gorąco mi", "Jest mi za gorąco."], ["Wstecz", "Wstecz"]] },
+      care: { title: "Opieka i potrzeby", items: [["Zwilżyć usta", "Mam suche usta, proszę zwilżyć."], ["Pragnienie", "Chce mi się pić."], ["Mdłości", "Jest mi niedobrze."], ["Toaleta / Basen", "Muszę skorzystać z toalety."], ["Przyciemnić światło", "Proszę przyciemnić światło."], ["Wstecz", "Wstecz"]] },
+      quick: { title: "Tak / Nie i pomoc", items: [["TAK", "Tak."], ["NIE", "Nie."], ["Wezwij pomoc", "Potrzebuję natychmiastowej pomocy."], ["Nie rozumiem", "Nie zrozumiałem."], ["Dziękuję", "Bardzo dziękuję."], ["Wstecz", "Wstecz"]] },
+      info: { title: "Rodzina i info", items: [["Kiedy odwiedziny?", "Kiedy przyjdą odwiedzający?"], ["Która godzina?", "Która jest godzina?"], ["Gdzie jestem?", "Gdzie teraz jestem?"], ["Zadzwoń do rodziny", "Czy mogą Państwo zadzwonić do rodziny?"], ["Rozmowa z lekarzem", "Chcę porozmawiać z lekarzem."], ["Wstecz", "Wstecz"]] }
+    },
+    triage: {
+      yesno: [["TAK", "Tak."], ["NIE", "Nie."]],
+      helppain: [["POMOC", "Potrzebuję natychmiastowej pomocy."], ["BÓL", "Odczuwam ból."]],
+      dyspneapain: [["DUSZNOŚĆ", "Mam trudności z oddychaniem."], ["BÓL", "Odczuwam ból."]]
+    }
+  },
+  uk: {
+    code: "UK", nativeName: "Українська", deName: "Ukrainisch", ttsLang: "uk-UA", locale: "uk-UA", dir: "ltr",
+    reorientMsg: "Ви у відділенні інтенсивної терапії – ви в безпеці.",
+    timePhases: ["Ніч", "Ранок", "День", "Вечір"], clockSuffix: "",
+    quickDyspneaLabel: "Задишка", quickDyspneaFull: "Задишка / бракує повітря", quickDyspneaSpeak: "Мені важко дихати.",
+    confirmDefault: "Вибір підтверджено", undo: "Скасувати",
+    painIntensityTitle: "Наскільки сильно?", painCharTitle: "Характер?", painStrengthSpeak: "Сила болю {nrs} з 10",
+    painGenericLabel: "Біль", painGenericSpeak: "У мене болить.", back: "Назад",
+    menus: {
+      main: { title: "Головне меню", items: ["Дихання і трубка", "Біль", "Положення і комфорт", "Догляд і потреби", "Так / Ні і допомога", "Сім'я та інфо"] },
+      breathing: { title: "Дихання і трубка", items: [["Задишка", "Мені важко дихати."], ["Мокротиння / відсмоктування", "Будь ласка, приберіть мокротиння."], ["Трубка тисне", "Трубка тисне або заважає мені."], ["Хочеться кашляти", "У мене сильний позив до кашлю."], ["Перевірити апарат", "Будь ласка, перевірте апарат ШВЛ."], ["Назад", "Назад"]] },
+      pain: { title: "Біль (1/3): Де?", items: [["Голова / Обличя", "У мене болить голова."], ["Горло / Трубка", "У мене болить горло або трубка."], ["Груди", "У мене болить у грудях."], ["Живіт", "У мене болить живіт."], ["Спина / Ноги", "У мене болить спина або ноги."], ["Назад", "Назад"]] },
+      painIntensity: { title: "Біль (2/3): Наскільки сильно?", items: ["Слабкий", "Помірний", "Середній", "Сильний", "Дуже сильний", "Назад"] },
+      painChar: { title: "Біль (3/3): Який біль?", items: ["Колючий", "Тиснучий", "Пекучий", "Тиск трубки", "Повідомити одразу", "Назад"] },
+      comfort: { title: "Положення і комфорт", items: [["Підняти голову", "Будь ласка, підніміть узголів'я."], ["Опустити голову", "Будь ласка, опустіть узголів'я."], ["Повернути на бік", "Будь ласка, поверніть мене на бік."], ["Мені холодно", "Мені холодно, потрібна ковдра."], ["Мені спекотно", "Мені занадто спекотно."], ["Назад", "Назад"]] },
+      care: { title: "Догляд і потреби", items: [["Зволожити рот", "У роті сухо, будь ласка, зволожте."], ["Спрага", "Я хочу пити."], ["Нудота", "Мене нудить."], ["Туалет / Судно", "Мені потрібно в туалет."], ["Приглушити світло", "Будь ласка, приглушіть світло."], ["Назад", "Назад"]] },
+      quick: { title: "Так / Ні і допомога", items: [["ТАК", "Так."], ["НІ", "Ні."], ["Покликати допомогу", "Мені терміново потрібна допомога."], ["Не зрозумів(ла)", "Я не зрозумів."], ["Дякую", "Дуже дякую."], ["Назад", "Назад"]] },
+      info: { title: "Сім'я та інфо", items: [["Коли відвідувачі?", "Коли прийдуть відвідувачі?"], ["Котра година?", "Котра зараз година?"], ["Де я?", "Де я зараз знаходжуся?"], ["Зателефонувати сім'ї", "Чи можете зателефонувати моїй сім'ї?"], ["Поговорити з лікарем", "Я хочу поговорити з лікарем."], ["Назад", "Назад"]] }
+    },
+    triage: {
+      yesno: [["ТАК", "Так."], ["НІ", "Ні."]],
+      helppain: [["ДОПОМОГА", "Мені терміново потрібна допомога."], ["БІЛЬ", "У мене болить."]],
+      dyspneapain: [["ЗАДИШКА", "Мені важко дихати."], ["БІЛЬ", "У мене болить."]]
+    }
+  }
+};
 
 const CROSSHAIR_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>`;
 const SUBMENU_BADGE_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l6 6-6 6"/><path d="M14 6l6 6-6 6"/></svg>`;
@@ -1140,48 +1433,100 @@ const CAM_SVG_PATH = `<path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" 
 const PAUSE_SVG_PATH = `<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>`;
 const PLAY_SVG_PATH = `<polygon points="6 4 20 12 6 20 6 4"/>`;
 
+const BODY_SILHOUETTE = `<circle cx="24" cy="11" r="6.2" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.4"/><path d="M15 21.5c0-2.5 3.6-4.2 9-4.2s9 1.7 9 4.2L35 33l-3.8 1.2L30.2 44H17.8l-1-9.8L13 33l2-11.5z" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.4" stroke-linejoin="round"/>`;
+
 const ICONS = {
-  lungs: `<svg viewBox="0 0 24 24"><path d="M12 3v7"/><path d="M12 10c-2 0-4 1-5.5 3S4 18 6 20s4.5 1 5.5-2"/><path d="M12 10c2 0 4 1 5.5 3S20 18 18 20s-4.5 1-5.5-2"/></svg>`,
-  suction: `<svg viewBox="0 0 24 24"><path d="M12 3v11"/><path d="M8 10l4 4 4-4"/><path d="M5 18c2 1.5 4 1.5 7 0s5-1.5 7 0"/><path d="M5 21h14"/></svg>`,
-  tube: `<svg viewBox="0 0 24 24"><path d="M8 4v7a4 4 0 0 0 8 0V4"/><path d="M12 15v5"/><path d="M7 20h10"/><path d="M4 9h3M17 9h3"/></svg>`,
-  cough: `<svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="4.5"/><path d="M14.5 8.5l5-2.5M15.5 12h6M14.5 15.5l5 2.5"/></svg>`,
-  ventilator: `<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M5.5 11h3l1.8-4 2.4 6 1.8-2h4"/><path d="M8 20h8M12 16v4"/></svg>`,
-  pain: `<svg viewBox="0 0 24 24"><circle cx="12" cy="6" r="3"/><path d="M7 21v-5a5 5 0 0 1 10 0v5"/><path d="M12 10.5l-1.8 3.2h2.2l-1.4 3.3"/><path d="M4 11l2.5 1.5M20 11l-2.5 1.5"/></svg>`,
-  head: `<svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="6"/><path d="M8 21c0-2.5 2-4 4-4s4 1.5 4 4"/><path d="M17.5 4.5l2-1.5M18.5 8.5h2.5"/></svg>`,
-  chest: `<svg viewBox="0 0 24 24"><path d="M6 6c0-1.5 1.5-2.5 6-2.5s6 1 6 2.5v11c0 2-2 3.5-6 3.5s-6-1.5-6-3.5V6z"/><path d="M9 8h6M8.5 11.5h7M9 15h6"/><circle cx="12" cy="11.5" r="2.2" fill="#EF4444" stroke="none"/></svg>`,
-  belly: `<svg viewBox="0 0 24 24"><path d="M7 4c0 3-2 5-2 9s2 7 7 7 7-3 7-7-2-6-2-9"/><circle cx="12" cy="14" r="3.2"/><circle cx="12" cy="14" r="1.2" fill="currentColor" stroke="none"/></svg>`,
-  back: `<svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8 6.5h8M7.5 10.5h9M8 14.5h8M9 18.5h6"/></svg>`,
-  bed: `<svg viewBox="0 0 24 24"><path d="M3 18v-8h18v8"/><path d="M3 14h18"/><path d="M7 10a2 2 0 1 1 4 0"/></svg>`,
-  arrowUp: `<svg viewBox="0 0 24 24"><path d="M4 18h16"/><path d="M12 15V4M6.5 9.5L12 4l5.5 5.5"/></svg>`,
-  arrowDown: `<svg viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M12 9v11M6.5 14.5L12 20l5.5-5.5"/></svg>`,
-  turn: `<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 2.3 5.7"/><path d="M4 7v5h5"/></svg>`,
-  cold: `<svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M5 5l14 14M19 5L5 19"/></svg>`,
-  warm: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>`,
-  mouthCare: `<svg viewBox="0 0 24 24"><path d="M4 13c2.5-3.5 5.5-3.5 8-1.5 2.5-2 5.5-2 8 1.5-2.5 3.5-5.5 4.5-8 4.5S6.5 16.5 4 13z"/><path d="M17 4l-3 5"/><circle cx="17.8" cy="3.5" r="1.4" fill="currentColor" stroke="none"/></svg>`,
-  thirst: `<svg viewBox="0 0 24 24"><path d="M6 4h12l-1.5 16h-9L6 4z"/><path d="M7.2 11c2.5 1.5 7.1-1.5 9.6 0"/><path d="M12 14.5l1.5 2a2 2 0 1 1-3 0l1.5-2z"/></svg>`,
-  nausea: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7 15c1.5-2 3.5 2 5 0s3.5 2 5 0"/><circle cx="9" cy="9.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="9.5" r="1" fill="currentColor" stroke="none"/></svg>`,
-  toilet: `<svg viewBox="0 0 24 24"><path d="M7 4v7h10"/><path d="M7 11a5 5 0 0 0 10 0"/><path d="M10 16v4M14 16v4M8 20h8"/></svg>`,
-  lightDim: `<svg viewBox="0 0 24 24"><path d="M9 14a4.5 4.5 0 1 1 6 0c-.8.7-1.2 1.5-1.2 2.5h-3.6c0-1-.4-1.8-1.2-2.5z"/><path d="M10 19.5h4"/><path d="M19 6v6M16.5 9.5L19 12l2.5-2.5"/></svg>`,
-  check: `<svg viewBox="0 0 24 24"><path d="M4.5 12.5l5 5L19.5 6.5"/></svg>`,
-  cross: `<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>`,
-  bell: `<svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>`,
-  question: `<svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 5.1 2.1c-.8.8-2.1 1.4-2.1 2.9"/><circle cx="12" cy="18" r="1.2" fill="currentColor" stroke="none"/></svg>`,
-  thanks: `<svg viewBox="0 0 24 24"><path d="M12 20s-6.5-4.2-8.2-8.2A4.5 4.5 0 0 1 12 7.5a4.5 4.5 0 0 1 8.2 4.3C18.5 15.8 12 20 12 20z"/><path d="M9.5 12.2l1.8 1.8 3.5-3.5"/></svg>`,
-  clock: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
-  people: `<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.5"/><path d="M3 19a6 6 0 0 1 12 0"/><path d="M14 19a4 4 0 0 1 7 0"/></svg>`,
-  phone: `<svg viewBox="0 0 24 24"><path d="M6 4h4l2 5-2.5 1.5a11 11 0 0 0 4 4L15 12l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 4 6a2 2 0 0 1 2-2z"/></svg>`,
-  location: `<svg viewBox="0 0 24 24"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>`,
-  doctor: `<svg viewBox="0 0 24 24"><path d="M6 4v5a4 4 0 0 0 8 0V4"/><path d="M10 13v3a4 4 0 0 0 8 0v-2"/><circle cx="18" cy="12" r="2"/><path d="M4.5 4h3M12.5 4h3"/></svg>`,
-  backArrow: `<svg viewBox="0 0 24 24"><path d="M20 12H4M11 19l-7-7 7-7"/></svg>`,
-  facePain1: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.1" fill="currentColor" stroke="none"/><path d="M8.5 14.5c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8"/></svg>`,
-  facePain2: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.1" fill="currentColor" stroke="none"/><path d="M8.5 15h7"/></svg>`,
-  facePain3: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.1" fill="currentColor" stroke="none"/><path d="M8.5 16c1-1.3 2.2-1.8 3.5-1.8s2.5.5 3.5 1.8"/></svg>`,
-  facePain4: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7.5 8.5l3 1.5M16.5 8.5l-3 1.5"/><circle cx="9" cy="11" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="11" r="1" fill="currentColor" stroke="none"/><path d="M8 16.8c1.2-2 2.6-2.8 4-2.8s2.8.8 4 2.8"/></svg>`,
-  facePain5: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7.5 9l3 2-3 1M16.5 9l-3 2 3 1"/><path d="M8 17.2c1.2-2.4 2.6-3.2 4-3.2s2.8.8 4 3.2"/><path d="M18.5 4.5l2-1.5M5.5 4.5l-2-1.5"/></svg>`,
-  charSharp: `<svg viewBox="0 0 24 24"><path d="M13.5 2L5 13h6l-1.5 9L19 11h-6l.5-9z"/></svg>`,
-  charPress: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M2 12h5M5 9l2.5 3L5 15"/><path d="M22 12h-5M19 9l-2.5 3 2.5 3"/></svg>`,
-  charBurn: `<svg viewBox="0 0 24 24"><path d="M12 2.5c2 3 5.5 5.8 5.5 10.2a5.5 5.5 0 1 1-11 0c0-2.5 1.4-4.8 2.8-6.4.4 1.6 1.5 2.4 2.2 2.4-.5-2.2-.3-4.2.5-6.2z"/><path d="M12 18.2a2.2 2.2 0 0 0 2.2-2.2c0-1.3-.9-2.2-2.2-3.4-1.3 1.2-2.2 2.1-2.2 3.4a2.2 2.2 0 0 0 2.2 2.2z"/></svg>`,
-  charTube: `<svg viewBox="0 0 24 24"><path d="M9 3v9a3 3 0 0 0 6 0V3"/><path d="M12 15v6"/><path d="M3 9h4M5.5 6.5L8 9l-2.5 2.5"/><path d="M21 9h-4M18.5 6.5L16 9l2.5 2.5"/></svg>`
+  /* === ATMUNG & TUBUS === */
+  lungs: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6v14M24 18l-7 4M24 18l7 4" stroke="var(--ico-base)" stroke-width="3.6" stroke-linecap="round"/><path d="M20.5 15.5c-5.5 0-12.5 4.8-13.8 14.5-1 7.2 2.4 11.2 7.2 11.2 4.2 0 6.6-2.4 6.6-7.2V15.5z" fill="rgba(239,68,68,0.28)" stroke="var(--accent-danger)" stroke-width="2.8" stroke-linejoin="round"/><path d="M27.5 15.5c5.5 0 12.5 4.8 13.8 14.5 1 7.2-2.4 11.2-7.2 11.2-4.2 0-6.6-2.4-6.6-7.2V15.5z" fill="rgba(239,68,68,0.28)" stroke="var(--accent-danger)" stroke-width="2.8" stroke-linejoin="round"/><path d="M12 28h7M29 28h7" stroke="var(--accent-gaze)" stroke-width="2.8" stroke-linecap="round"/><circle cx="24" cy="9" r="3.2" fill="var(--accent-danger)"/></svg>`,
+
+  suction: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M8 35c3.5-2.5 7.5-2.5 11 0s7.5 2.5 11 0 7.5-2.5 10 0v7H8v-7z" fill="rgba(56,189,248,0.34)" stroke="var(--accent-info)" stroke-width="2.4" stroke-linejoin="round"/><circle cx="16" cy="31" r="2.6" fill="var(--accent-info)"/><circle cx="31" cy="30" r="3" fill="var(--accent-info)"/><circle cx="24" cy="34" r="2.2" fill="var(--ico-base)"/><path d="M28 8v15c0 4-3 7-7 7h-2" fill="none" stroke="var(--ico-base)" stroke-width="4.4" stroke-linecap="round"/><path d="M28 8v15c0 4-3 7-7 7h-2" fill="none" stroke="var(--accent-info)" stroke-width="1.8" stroke-linecap="round"/><path d="M36 22V10M31.5 14.5L36 10l4.5 4.5" fill="none" stroke="var(--accent-ok)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+
+  tube: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M12 19c0-7.2 5.4-12.5 12.2-12.5 6.4 0 11 4.5 11.5 10.6l2.4 4.2-2.6 1.5v5.5c0 3-2 4.8-5 4.8H26v6.5H15.5V31c-2.2-2.8-3.5-6.8-3.5-12z" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.5" stroke-linejoin="round"/><circle cx="29.5" cy="17.5" r="2" fill="var(--ico-base)"/><path d="M43 26.5H31.5c-3.2 0-5.2 2.1-5.2 5.4V42" fill="none" stroke="var(--accent-warn)" stroke-width="4.6" stroke-linecap="round"/><path d="M43 26.5H31.5c-3.2 0-5.2 2.1-5.2 5.4V42" fill="none" stroke="var(--ico-dark)" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="3 3"/><path d="M36 18l3-3M39 22l4-1" stroke="var(--accent-danger)" stroke-width="2.8" stroke-linecap="round"/></svg>`,
+
+  cough: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M7 21c0-7.5 5.4-13 12.2-13 6.2 0 10.6 4.4 11.2 10.2l2.6 4.2-3 1.8c0 2.8-1.4 5.2-4.6 5.8v9.5H13.5V33C9.6 30.8 7 26.4 7 21z" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.5" stroke-linejoin="round"/><circle cx="24" cy="18.5" r="2" fill="var(--ico-base)"/><path d="M33 23.5l9-5M34 27h10M33 30.5l9 5" stroke="var(--accent-warn)" stroke-width="3.2" stroke-linecap="round"/><circle cx="43.5" cy="17.5" r="2.2" fill="var(--accent-danger)"/><circle cx="44" cy="36.5" r="2" fill="var(--accent-warn)"/></svg>`,
+
+  ventilator: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="7" width="36" height="25" rx="4.5" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.8"/><rect x="10" y="11" width="28" height="17" rx="2.5" fill="var(--ico-dark)"/><path d="M12 21h5l3-7.5 4.2 11.5 3.3-6 2.5 2h6" fill="none" stroke="var(--accent-info)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="35.5" cy="14" r="2.4" fill="var(--accent-danger)"/><path d="M17 40h14M24 32v8" stroke="var(--ico-base)" stroke-width="3.4" stroke-linecap="round"/></svg>`,
+
+  /* === SCHMERZ: EINHEITLICHE KÖRPER-SILHOUETTE MIT ROTER ZIELZONE === */
+  pain: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true">${BODY_SILHOUETTE}<path d="M26 16l-7.5 11.5h5.8L21.8 39l11.2-14.5h-6.2L26 16z" fill="var(--accent-danger)" stroke="var(--accent-gaze)" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 15l4 2.5M40 15l-4 2.5M7 24h4.5M36.5 24H41" stroke="var(--accent-warn)" stroke-width="2.8" stroke-linecap="round"/></svg>`,
+
+  head: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true">${BODY_SILHOUETTE}<circle cx="24" cy="11" r="7" fill="rgba(239,68,68,0.85)" stroke="var(--accent-gaze)" stroke-width="2"/><path d="M11 6l4 3M37 6l-4 3M9 13h4.5M34.5 13H39" stroke="var(--accent-danger)" stroke-width="2.8" stroke-linecap="round"/></svg>`,
+
+  painNeck: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true">${BODY_SILHOUETTE}<ellipse cx="24" cy="17.8" rx="6.8" ry="4.4" fill="rgba(239,68,68,0.88)" stroke="var(--accent-gaze)" stroke-width="1.8"/><path d="M10 17.8h5M33 17.8h5" stroke="var(--accent-danger)" stroke-width="2.8" stroke-linecap="round"/></svg>`,
+
+  chest: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true">${BODY_SILHOUETTE}<rect x="15.5" y="20" width="17" height="10" rx="5" fill="rgba(239,68,68,0.88)" stroke="var(--accent-gaze)" stroke-width="1.8"/><path d="M19.5 25h9M24 21.5v7" stroke="var(--ico-base)" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+
+  belly: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true">${BODY_SILHOUETTE}<ellipse cx="24" cy="34.5" rx="7.2" ry="6.2" fill="rgba(239,68,68,0.88)" stroke="var(--accent-gaze)" stroke-width="1.8"/><circle cx="24" cy="34.5" r="2.2" fill="var(--ico-base)"/></svg>`,
+
+  back: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="8.5" r="4.8" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.2"/><path d="M16.5 16.5c0-2 3-3 7.5-3s7.5 1 7.5 3l1 13H30v14h-4.5V31h-3v12.5H18v-14h-2.5l1-13z" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.2" stroke-linejoin="round"/><rect x="21.5" y="15.5" width="5" height="14.5" rx="2.5" fill="var(--accent-danger)" stroke="var(--accent-gaze)" stroke-width="1.4"/><rect x="17.5" y="31.5" width="5.2" height="11" rx="2.2" fill="rgba(239,68,68,0.72)"/><rect x="25.3" y="31.5" width="5.2" height="11" rx="2.2" fill="rgba(239,68,68,0.72)"/></svg>`,
+
+  /* === LAGERUNG & KOMFORT === */
+  bed: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M6 34V18h4v10h28v-5c0-2.5 2-4.5 4-4.5v15.5H6z" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.6" stroke-linejoin="round"/><rect x="6" y="28" width="36" height="6" rx="2" fill="var(--ico-base)"/><path d="M8 34v7M40 34v7" stroke="var(--ico-base)" stroke-width="3.2" stroke-linecap="round"/><circle cx="15" cy="22.5" r="3.6" fill="var(--accent-info)"/><path d="M21 26.5h15.5c1.5 0 2.5-1 2.5-2.5 0-2.5-2.5-4.5-6.5-4.5H21v7z" fill="rgba(56,189,248,0.45)" stroke="var(--accent-info)" stroke-width="2.2"/></svg>`,
+
+  arrowUp: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M7 37h34" stroke="var(--ico-base)" stroke-width="3.4" stroke-linecap="round"/><path d="M9 33l13-11h17v11H9z" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.4" stroke-linejoin="round"/><circle cx="14.5" cy="22.5" r="3.5" fill="var(--accent-info)"/><path d="M31 20V8M24.5 14.5L31 8l6.5 6.5" fill="none" stroke="var(--accent-ok)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+
+  arrowDown: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M7 38h34" stroke="var(--ico-base)" stroke-width="3.4" stroke-linecap="round"/><rect x="9" y="28" width="30" height="7" rx="2.5" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.4"/><circle cx="14.5" cy="24.5" r="3.2" fill="var(--accent-info)"/><path d="M31 9v14M24.5 16.5L31 23l6.5-6.5" fill="none" stroke="var(--accent-info)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+
+  turn: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="17" r="4.5" fill="var(--ico-base)"/><rect x="16" y="23.5" width="16" height="9" rx="4.5" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.4"/><path d="M11 26a14 14 0 1 1 5.5 11.2" fill="none" stroke="var(--accent-info)" stroke-width="3.8" stroke-linecap="round"/><path d="M6.5 21.5L11 28l6-4.5" fill="none" stroke="var(--accent-info)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+
+  cold: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="17" fill="rgba(56,189,248,0.16)"/><path d="M24 7v34M7 24h34M12 12l24 24M36 12L12 36" stroke="var(--accent-info)" stroke-width="3.4" stroke-linecap="round"/><path d="M20 11l4 4 4-4M20 37l4-4 4 4M11 20l4 4-4 4M37 20l-4 4 4 4" fill="none" stroke="var(--ico-base)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="24" r="4" fill="var(--ico-base)"/></svg>`,
+
+  warm: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="10.5" fill="var(--accent-warn)" stroke="var(--accent-gaze)" stroke-width="2.6"/><path d="M24 5v5.5M24 37.5V43M5 24h5.5M37.5 24H43M10.5 10.5l4 4M33.5 33.5l4 4M37.5 10.5l-4 4M14.5 33.5l-4 4" stroke="var(--accent-gaze)" stroke-width="3.6" stroke-linecap="round"/></svg>`,
+
+  /* === PFLEGE & BEDÜRFNISSE === */
+  mouthCare: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M7 29c4.5-6.5 10.5-6.5 17-2.8 6.5-3.7 12.5-3.7 17 2.8-4.5 6.8-10.5 9.2-17 9.2S11.5 35.8 7 29z" fill="rgba(248,113,113,0.42)" stroke="var(--ico-base)" stroke-width="2.6" stroke-linejoin="round"/><path d="M12 29.5c4.5 2 19.5 2 24 0" stroke="var(--ico-base)" stroke-width="2.2" stroke-linecap="round"/><path d="M37 9L25.5 22.5" stroke="var(--ico-base)" stroke-width="3.2" stroke-linecap="round"/><ellipse cx="24.5" cy="23.5" rx="4.2" ry="3.2" transform="rotate(-38 24.5 23.5)" fill="var(--accent-info)"/><path d="M15 11c0 3.5-3.5 5.8-3.5 8.2a3.5 3.5 0 0 0 7 0C18.5 16.8 15 14.5 15 11z" fill="var(--accent-info)"/></svg>`,
+
+  thirst: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M27 7l3 11" stroke="var(--accent-warn)" stroke-width="3.4" stroke-linecap="round"/><path d="M11 12h26l-3.4 29H14.4L11 12z" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.8" stroke-linejoin="round"/><path d="M13.2 24c4.5 2.4 17.1-2.4 21.6 0l-1.9 15.6H15.1L13.2 24z" fill="var(--accent-info)"/><path d="M24 27.5c0 2.8-2.6 4.4-2.6 6.2a2.6 2.6 0 0 0 5.2 0c0-1.8-2.6-3.4-2.6-6.2z" fill="var(--ico-base)"/></svg>`,
+
+  nausea: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="18" fill="rgba(132,204,22,0.28)" stroke="#A3E635" stroke-width="3"/><circle cx="17.5" cy="19.5" r="2.6" fill="var(--ico-base)"/><circle cx="30.5" cy="19.5" r="2.6" fill="var(--ico-base)"/><path d="M14 15.5l6 1.5M34 15.5l-6 1.5" stroke="var(--ico-base)" stroke-width="2.4" stroke-linecap="round"/><path d="M14 31c2.5-3.5 5 3.5 7.5 0s5 3.5 7.5 0 4.5 3 5.5 0" fill="none" stroke="#A3E635" stroke-width="3.4" stroke-linecap="round"/></svg>`,
+
+  toilet: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><rect x="11" y="7" width="10" height="16" rx="2.5" fill="var(--ico-base)"/><rect x="13" y="10" width="6" height="2.4" rx="1" fill="var(--accent-info)"/><path d="M11 23h26v2.5c0 6.8-4.8 11.2-11.5 11.2h-4.5c-5.5 0-10-4-10-9.7V23z" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.8" stroke-linejoin="round"/><path d="M17 36.5L15 42h17l-2.2-5.5" fill="var(--ico-base)"/></svg>`,
+
+  lightDim: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M21 9a11 11 0 0 0-7 19.5c1.5 1.3 2.5 3 2.5 5H25.5c0-2 1-3.7 2.5-5A11 11 0 0 0 21 9z" fill="rgba(250,204,21,0.34)" stroke="var(--accent-gaze)" stroke-width="2.8" stroke-linejoin="round"/><rect x="16.5" y="34.5" width="9" height="4.5" rx="2" fill="var(--ico-base)"/><path d="M37.5 14v16M32.5 25l5 5 5-5" fill="none" stroke="var(--accent-info)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+
+  /* === JA / NEIN & HILFE === */
+  check: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="var(--accent-ok)"/><path d="M14.5 24.5l6.8 6.8L34 17.5" fill="none" stroke="var(--ico-dark)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+
+  cross: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="var(--accent-danger)"/><path d="M16 16l16 16M32 16L16 32" fill="none" stroke="#FFFFFF" stroke-width="5.2" stroke-linecap="round"/></svg>`,
+
+  bell: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M35 21a11 11 0 0 0-22 0c0 9-4 11.5-4 13.5h30c0-2-4-4.5-4-13.5z" fill="var(--accent-danger)" stroke="var(--ico-base)" stroke-width="2.4" stroke-linejoin="round"/><path d="M19.5 36.5a4.5 4.5 0 0 0 9 0" fill="var(--accent-gaze)"/><path d="M8 14c-2.5 3-2.5 9 0 12M40 14c2.5 3 2.5 9 0 12" fill="none" stroke="var(--accent-gaze)" stroke-width="3.2" stroke-linecap="round"/></svg>`,
+
+  question: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M8 12a6 6 0 0 1 6-6h20a6 6 0 0 1 6 6v17a6 6 0 0 1-6 6H21l-8 7v-7h1a6 6 0 0 1-6-6V12z" fill="rgba(245,158,11,0.28)" stroke="var(--accent-warn)" stroke-width="2.8" stroke-linejoin="round"/><path d="M19.5 16.5a4.8 4.8 0 0 1 9.2 1.8c0 2.5-2.6 3.5-4 4.5-.8.6-1 1.2-1 2.2" fill="none" stroke="var(--ico-base)" stroke-width="3.6" stroke-linecap="round"/><circle cx="23.8" cy="29.5" r="2.2" fill="var(--accent-gaze)"/></svg>`,
+
+  thanks: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 41S9 31.2 6.5 21.5A9.8 9.8 0 0 1 24 13.8a9.8 9.8 0 0 1 17.5 7.7C39 31.2 24 41 24 41z" fill="rgba(34,197,94,0.34)" stroke="var(--accent-ok)" stroke-width="3" stroke-linejoin="round"/><path d="M17.5 24.5l4.8 4.8 8.7-8.8" fill="none" stroke="var(--ico-base)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+
+  /* === ANGEHÖRIGE & INFO === */
+  people: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="17" cy="17" r="6" fill="var(--ico-base)"/><path d="M6 39c0-6.2 4.8-10.5 11-10.5S28 32.8 28 39H6z" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="2.6" stroke-linejoin="round"/><circle cx="33" cy="19.5" r="5" fill="var(--accent-info)"/><path d="M25.5 39c0-5 3.6-8.5 8.5-8.5s8.5 3.5 8.5 8.5h-17z" fill="rgba(56,189,248,0.34)" stroke="var(--accent-info)" stroke-width="2.5" stroke-linejoin="round"/><path d="M25 12.5c0-2 2.2-3 3.5-1.4 1.3-1.6 3.5-.6 3.5 1.4 0 2.2-3.5 4.4-3.5 4.4S25 14.7 25 12.5z" fill="var(--accent-danger)"/></svg>`,
+
+  clock: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="18" fill="var(--ico-soft)" stroke="var(--ico-base)" stroke-width="3"/><circle cx="24" cy="24" r="2.6" fill="var(--accent-info)"/><path d="M24 13v11l7.5 4.5" fill="none" stroke="var(--accent-info)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+
+  location: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 43S10 31.5 10 20a14 14 0 1 1 28 0c0 11.5-14 23-14 23z" fill="rgba(56,189,248,0.30)" stroke="var(--accent-info)" stroke-width="3" stroke-linejoin="round"/><path d="M24 14v12M18 20h12" stroke="var(--ico-base)" stroke-width="3.8" stroke-linecap="round"/></svg>`,
+
+  phone: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M13 9h7l3.2 8.2-4.4 2.8a18.5 18.5 0 0 0 9.2 9.2l2.8-4.4L39 28v7a4 4 0 0 1-4.3 4C18.5 38 10 29.5 9 13.3A4 4 0 0 1 13 9z" fill="rgba(56,189,248,0.34)" stroke="var(--accent-info)" stroke-width="2.8" stroke-linejoin="round"/><path d="M29 12a9 9 0 0 1 7 7M29 17.5a3.5 3.5 0 0 1 2.5 2.5" fill="none" stroke="var(--accent-gaze)" stroke-width="2.8" stroke-linecap="round"/></svg>`,
+
+  doctor: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><rect x="27" y="7" width="14" height="14" rx="3.5" fill="var(--accent-danger)"/><path d="M34 10.5v7M30.5 14h7" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round"/><path d="M10 10v10a8 8 0 0 0 16 0V10" fill="none" stroke="var(--ico-base)" stroke-width="3.4" stroke-linecap="round"/><path d="M18 28v5a7.5 7.5 0 0 0 15 0v-4" fill="none" stroke="var(--accent-info)" stroke-width="3.4" stroke-linecap="round"/><circle cx="33" cy="27.5" r="4" fill="var(--accent-info)" stroke="var(--ico-base)" stroke-width="2"/></svg>`,
+
+  backArrow: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="rgba(56,189,248,0.22)" stroke="var(--accent-info)" stroke-width="2.8"/><path d="M34 24H15M23 15l-9 9 9 9" fill="none" stroke="var(--accent-info)" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+
+  /* === SCHMERZ-INTENSITÄT: FARBIG GEFÜLLTE WONG-BAKER-GESICHTER === */
+  facePain1: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="#22C55E"/><circle cx="17.5" cy="19.5" r="2.7" fill="#0B0F17"/><circle cx="30.5" cy="19.5" r="2.7" fill="#0B0F17"/><path d="M15.5 27.5c2.2 4 5.2 6 8.5 6s6.3-2 8.5-6" fill="none" stroke="#0B0F17" stroke-width="3.6" stroke-linecap="round"/></svg>`,
+
+  facePain2: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="#A3E635"/><circle cx="17.5" cy="19.5" r="2.7" fill="#0B0F17"/><circle cx="30.5" cy="19.5" r="2.7" fill="#0B0F17"/><path d="M16 30h16" stroke="#0B0F17" stroke-width="3.6" stroke-linecap="round"/></svg>`,
+
+  facePain3: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="#FACC15"/><path d="M14 15.5l6 1.5M34 15.5l-6 1.5" stroke="#0B0F17" stroke-width="2.6" stroke-linecap="round"/><circle cx="17.5" cy="20.5" r="2.6" fill="#0B0F17"/><circle cx="30.5" cy="20.5" r="2.6" fill="#0B0F17"/><path d="M16 33c2.4-3.2 5-4.4 8-4.4s5.6 1.2 8 4.4" fill="none" stroke="#0B0F17" stroke-width="3.6" stroke-linecap="round"/></svg>`,
+
+  facePain4: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="#F97316"/><path d="M13.5 15l7 3.2M34.5 15l-7 3.2" stroke="#0B0F17" stroke-width="3" stroke-linecap="round"/><circle cx="17.5" cy="21.5" r="2.6" fill="#0B0F17"/><circle cx="30.5" cy="21.5" r="2.6" fill="#0B0F17"/><path d="M15 34.5c2.4-4.8 5.4-6.5 9-6.5s6.6 1.7 9 6.5" fill="none" stroke="#0B0F17" stroke-width="3.8" stroke-linecap="round"/></svg>`,
+
+  facePain5: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="#EF4444"/><path d="M13.5 16l6.5 4-6.5 2.5M34.5 16l-6.5 4 6.5 2.5" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.5 34.5c2-5.2 5-7 8.5-7s6.5 1.8 8.5 7z" fill="#0B0F17" stroke="#FFFFFF" stroke-width="2"/><path d="M35.5 25c0 2.6-2.4 4.2-2.4 5.8a2.4 2.4 0 0 0 4.8 0c0-1.6-2.4-3.2-2.4-5.8z" fill="#38BDF8"/></svg>`,
+
+  /* === SCHMERZ-CHARAKTER (SCHRITT 3) === */
+  charSharp: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><ellipse cx="24" cy="37" rx="12" ry="4.5" fill="rgba(239,68,68,0.35)" stroke="var(--accent-danger)" stroke-width="2.4"/><path d="M28 5L14 25h9.5L19.5 40 35 20h-9.5L28 5z" fill="var(--accent-gaze)" stroke="var(--accent-danger)" stroke-width="2" stroke-linejoin="round"/></svg>`,
+
+  charPress: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="7.5" fill="var(--accent-danger)" stroke="var(--accent-gaze)" stroke-width="2.2"/><path d="M5 24h10M11 18l5 6-5 6M43 24H33M37 18l-5 6 5 6" fill="none" stroke="var(--ico-base)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+
+  charBurn: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5c5 7 12.5 13 12.5 23a12.5 12.5 0 1 1-25 0c0-5.8 3.2-11 6.5-14.5 1 3.5 3.2 5.4 4.8 5.4-1.2-5-.6-9.5 1.2-13.9z" fill="var(--accent-danger)" stroke="var(--accent-warn)" stroke-width="2.2" stroke-linejoin="round"/><path d="M24 38.5a5.5 5.5 0 0 0 5.5-5.5c0-3.2-2.2-5.5-5.5-8.5-3.3 3-5.5 5.3-5.5 8.5a5.5 5.5 0 0 0 5.5 5.5z" fill="var(--accent-gaze)"/></svg>`,
+
+  charTube: `<svg class="ico-duotone" viewBox="0 0 48 48" aria-hidden="true"><rect x="19" y="6" width="10" height="36" rx="5" fill="rgba(245,158,11,0.34)" stroke="var(--accent-warn)" stroke-width="2.8"/><path d="M5 24h11M11 18l5 6-5 6M43 24H32M37 18l-5 6 5 6" fill="none" stroke="var(--accent-danger)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 };
 
 const MENUS = {
@@ -1212,7 +1557,7 @@ const MENUS = {
     painStep: 1,
     items: [
       { label: "Kopf / Gesicht", speak: "Ich habe Schmerzen am Kopf.", icon: "head", tone: "warn", painLoc: true },
-      { label: "Hals / Tubus", speak: "Ich habe Schmerzen im Hals oder am Schlauch.", icon: "tube", tone: "warn", painLoc: true },
+      { label: "Hals / Tubus", speak: "Ich habe Schmerzen im Hals oder am Schlauch.", icon: "painNeck", tone: "warn", painLoc: true },
       { label: "Brust / Thorax", speak: "Ich habe Schmerzen in der Brust.", icon: "chest", tone: "danger", painLoc: true },
       { label: "Bauch", speak: "Ich habe Schmerzen im Bauch.", icon: "belly", tone: "warn", painLoc: true },
       { label: "Rücken / Beine", speak: "Ich habe Schmerzen am Rücken oder in den Beinen.", icon: "back", tone: "warn", painLoc: true },
@@ -1313,6 +1658,19 @@ const TRIAGE_PAIR_LABELS = {
 /* === 2. STATE === */
 const DOM = {
   reorientTime: document.getElementById("reorientTime"),
+  reorientMsg: document.getElementById("reorientMsg"),
+  langSelect: document.getElementById("langSelect"),
+  drawerLangPills: document.getElementById("drawerLangPills"),
+  drawerLangCurrent: document.getElementById("drawerLangCurrent"),
+  quickDyspneaIcon: document.getElementById("quickDyspneaIcon"),
+  quickDyspneaText: document.getElementById("quickDyspneaText"),
+  confirmUndoText: document.getElementById("confirmUndoText"),
+  iconGalleryModal: document.getElementById("iconGalleryModal"),
+  iconGalleryGrid: document.getElementById("iconGalleryGrid"),
+  btnOpenIconGallery: document.getElementById("btnOpenIconGallery"),
+  btnCloseIconGallery: document.getElementById("btnCloseIconGallery"),
+  btnGalleryZeroText: document.getElementById("btnGalleryZeroText"),
+  btnGalleryBlur: document.getElementById("btnGalleryBlur"),
   video: document.getElementById("webcamVideo"),
   canvas: document.getElementById("debugCanvas"),
   cameraSelect: document.getElementById("cameraSelect"),
@@ -1335,6 +1693,8 @@ const DOM = {
   btnCloseCareDrawer: document.getElementById("btnCloseCareDrawer"),
   drawerWakeLockStatus: document.getElementById("drawerWakeLockStatus"),
   drawerOrientStatus: document.getElementById("drawerOrientStatus"),
+  drawerOfflineStatus: document.getElementById("drawerOfflineStatus"),
+  drawerProtoStatus: document.getElementById("drawerProtoStatus"),
   btnDrawerCamToggle: document.getElementById("btnDrawerCamToggle"),
   btnDrawerPauseToggle: document.getElementById("btnDrawerPauseToggle"),
   btnDrawerModeToggle: document.getElementById("btnDrawerModeToggle"),
@@ -1445,6 +1805,8 @@ const DOM = {
 const ctx = DOM.canvas.getContext("2d", { alpha: false });
 
 const state = {
+  lang: APP_META.defaultLang,
+  ttsUnlocked: false,
   stream: null, running: false, rafId: null, loopToken: 0,
   dryRun: APP_META.defaultDryRun, patientCleanMode: APP_META.defaultPatientCleanMode, nightSoftMode: false,
   confirmOverlayOpen: false,
@@ -1489,7 +1851,7 @@ const state = {
   stepPeakAbsYaw: 0, stepPeakAbsPitch: 0, lastStepHudState: "", lastNeutralUiState: "",
   zeroFlashTimer: null,
   blinkLeft: 0, blinkRight: 0, blinkConfirmEnabled: true,
-  blinkWindowMs: parseInt(localStorage.getItem(STORAGE_KEY_BLINK_WINDOW), 10) || APP_META.defaultBlinkWindowMs,
+  blinkWindowMs: APP_META.defaultBlinkWindowMs,
   blinkCount: 0, blinkWasClosed: false, blinkFirstTime: 0, blinkCooldownUntil: 0,
   dwellEnabled: false, dwellDuration: APP_META.defaultDwellDurationMs, dwellTriggeredForCurrentHover: false,
   faceDetected: false, lostFramesCount: 0, occlusionPaused: false,
@@ -1500,7 +1862,7 @@ const state = {
   ],
   hasKeyLandmarks: false,
   lastTelemetryUpdate: 0, lastTeleEulerText: "", lastTeleDeltaText: "", lastTeleBlinkText: "",
-  logEntries: ["[System] ICU-Speak Pro v0.11.1 bereit (Modal-Tracking-Sperre, Smartphone-Direktstart, Kopf-Rückgängig & Clean-Mode-Reduktion)."],
+  logEntries: ["[System] ICU-Speak Pro v0.12.0 bereit (MediaPipe 4-Pkt-2D-Basis + 6-Sprachen-Modul DE/TR/RU/AR/PL/UK)."],
   activeMenu: "main", hitCounter: 0, hoveredEl: null, hoverStart: null, focusEnterTime: 0,
   headGain: APP_META.defaultHeadGain, accelCurve: APP_META.defaultAccelCurve,
   pitchBoost: APP_META.defaultPitchBoost, stabilize: APP_META.defaultStabilize, poseDeadzone: APP_META.defaultHoldDeadzone,
@@ -1674,7 +2036,30 @@ async function toggleOrientationLock() {
 function isBlockingModalOpen() {
   return DOM.careDrawerModal.classList.contains("open")
     || DOM.onboardingModal.classList.contains("open")
-    || DOM.resetConfirmModal.classList.contains("open");
+    || DOM.resetConfirmModal.classList.contains("open")
+    || DOM.iconGalleryModal.classList.contains("open");
+}
+
+function openIconGallery() {
+  clearPendingInputForModal();
+  const seen = new Map();
+  Object.keys(MENUS).forEach(mk => {
+    MENUS[mk].items.forEach(item => {
+      if (item.icon && ICONS[item.icon] && !seen.has(item.icon)) {
+        seen.set(item.icon, item.label);
+      }
+    });
+  });
+  Object.keys(ICONS).forEach(k => { if (!seen.has(k)) seen.set(k, k); });
+  DOM.iconGalleryGrid.innerHTML = Array.from(seen.entries()).map(([key, lbl]) =>
+    `<div class="icon-gallery-card">${ICONS[key]}<span class="g-label">${escapeAttr(lbl)}</span></div>`
+  ).join("");
+  DOM.iconGalleryModal.classList.add("open");
+}
+
+function closeIconGallery() {
+  DOM.iconGalleryModal.classList.remove("open");
+  state.rectsDirty = true;
 }
 
 function clearPendingInputForModal() {
@@ -1758,17 +2143,81 @@ function syncAudioModeUI() {
   syncCompactAndDrawerUI();
 }
 
+function getLangPack() {
+  return I18N[state.lang] || I18N[APP_META.defaultLang];
+}
+
+function escapeAttr(val) {
+  return String(val == null ? "" : val)
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function initLangControls() {
+  DOM.langSelect.innerHTML = LANG_ORDER.map(code => {
+    const p = I18N[code];
+    return `<option value="${code}">${p.code} – ${p.nativeName} (${p.deName})</option>`;
+  }).join("");
+  DOM.langSelect.value = state.lang;
+  DOM.drawerLangPills.innerHTML = LANG_ORDER.map(code => {
+    const p = I18N[code];
+    return `<button type="button" class="lang-pill" data-lang="${code}"><span>${p.code}</span><span class="lang-native">${p.nativeName}</span></button>`;
+  }).join("");
+  DOM.drawerLangPills.querySelectorAll(".lang-pill").forEach(btn => {
+    btn.addEventListener("click", () => setLanguage(btn.dataset.lang));
+  });
+}
+
+function setLanguage(langCode, silent = false) {
+  if (!I18N[langCode]) return;
+  state.lang = langCode;
+  const pack = getLangPack();
+  document.documentElement.lang = langCode;
+  if (DOM.langSelect) DOM.langSelect.value = langCode;
+  if (DOM.drawerLangCurrent) DOM.drawerLangCurrent.textContent = `${pack.code} – ${pack.deName}`;
+  if (DOM.drawerLangPills) {
+    DOM.drawerLangPills.querySelectorAll(".lang-pill").forEach(b => b.classList.toggle("active", b.dataset.lang === langCode));
+  }
+  if (DOM.reorientMsg) {
+    DOM.reorientMsg.textContent = pack.reorientMsg;
+    DOM.reorientMsg.dir = pack.dir;
+  }
+  if (DOM.btnQuickDyspnea) {
+    DOM.btnQuickDyspnea.dataset.label = pack.quickDyspneaFull;
+    DOM.btnQuickDyspnea.dataset.speak = pack.quickDyspneaSpeak;
+    DOM.btnQuickDyspnea.dir = pack.dir;
+  }
+  if (DOM.quickDyspneaText) DOM.quickDyspneaText.textContent = pack.quickDyspneaLabel;
+  if (DOM.btnUndoLastSelection) {
+    DOM.btnUndoLastSelection.dataset.label = pack.undo;
+    DOM.btnUndoLastSelection.dir = pack.dir;
+  }
+  if (DOM.confirmUndoText) DOM.confirmUndoText.textContent = pack.undo;
+  if (DOM.confirmLabelText) {
+    DOM.confirmLabelText.dir = pack.dir;
+    if (!state.confirmOverlayOpen) DOM.confirmLabelText.textContent = pack.confirmDefault;
+  }
+  updateReorientationClock();
+  renderActiveGrid();
+  if (!silent) logEvent(`Patienten-Sprache umgestellt auf ${pack.code} – ${pack.deName} (TTS: ${pack.ttsLang}).`);
+}
+
 function updateReorientationClock() {
   const now = new Date();
   const h = now.getHours();
-  let phase = "Tag";
-  if (h >= 5 && h < 11) phase = "Morgen";
-  else if (h >= 11 && h < 17) phase = "Tag";
-  else if (h >= 17 && h < 22) phase = "Abend";
-  else phase = "Nacht";
-  const dateStr = now.toLocaleDateString("de-DE", { weekday: "long", day: "2-digit", month: "long" });
-  const timeStr = now.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-  DOM.reorientTime.textContent = `${timeStr} Uhr • ${dateStr} (${phase})`;
+  const pack = getLangPack();
+  let phaseIdx = 0;
+  if (h >= 5 && h < 11) phaseIdx = 1;
+  else if (h >= 11 && h < 17) phaseIdx = 2;
+  else if (h >= 17 && h < 22) phaseIdx = 3;
+  else phaseIdx = 0;
+  const phase = pack.timePhases[phaseIdx] || "";
+  const dateStr = now.toLocaleDateString(pack.locale, { weekday: "long", day: "2-digit", month: "long" });
+  const timeStr = now.toLocaleTimeString(pack.locale, { hour: "2-digit", minute: "2-digit" });
+  const suffix = pack.clockSuffix ? ` ${pack.clockSuffix}` : "";
+  DOM.reorientTime.textContent = `${timeStr}${suffix} • ${dateStr} (${phase})`;
 }
 updateReorientationClock();
 setInterval(updateReorientationClock, 15000);
@@ -2010,9 +2459,11 @@ const BlinkUI = {
 function showConfirmOverlay(iconKey, displayLabel) {
   clearTimeout(state.confirmTimerId);
   const now = performance.now();
+  const pack = getLangPack();
   state.confirmOverlayOpen = true;
   DOM.confirmMainIcon.innerHTML = ICONS[iconKey] || ICONS.check;
-  DOM.confirmLabelText.textContent = displayLabel;
+  DOM.confirmLabelText.dir = pack.dir;
+  DOM.confirmLabelText.textContent = displayLabel || pack.confirmDefault;
   DOM.confirmTtsPill.classList.toggle("is-muted", state.dryRun);
   DOM.confirmOverlay.classList.add("open");
   state.rectsDirty = true;
@@ -2636,39 +3087,51 @@ function buildPainStepDots(step) {
 }
 
 function renderActiveGrid() {
+  const pack = getLangPack();
+  DOM.dynamicCommGrid.dir = pack.dir;
+  DOM.submenuTitle.dir = pack.dir;
   /* PAT-08: Oberen Luftnot-Streifen in Triage und im Atem-Untermenü ausblenden */
   DOM.btnQuickDyspnea.style.display = (state.triageMode || state.activeMenu === "breathing") ? "none" : "flex";
   if (state.triageMode) {
     const pair = TRIAGE_PAIRS[state.triagePair] || TRIAGE_PAIRS.yesno;
+    const locPair = (pack.triage && pack.triage[state.triagePair]) || [];
     DOM.commSectionTitle.textContent = "Notfall-Ein-Blick-Modus (2 Kacheln)";
     DOM.triageBar.classList.add("open");
     DOM.submenuBar.classList.remove("open", "is-pain-flow");
     DOM.painScalePanel.classList.remove("open");
     DOM.dynamicCommGrid.classList.add("triage-grid");
-    DOM.dynamicCommGrid.innerHTML = pair.map(item =>
-      `<div class="comm-tile tone-${item.tone} gaze-target" data-label="${item.label}" data-speak="${item.speak}" data-icon="${item.icon}">${ICONS[item.icon] || ""}<div class="label">${item.label}</div></div>`
-    ).join("");
+    DOM.dynamicCommGrid.innerHTML = pair.map((item, idx) => {
+      const loc = locPair[idx];
+      const label = loc ? loc[0] : item.label;
+      const speak = loc ? loc[1] : item.speak;
+      return `<div class="comm-tile tone-${item.tone} gaze-target" data-label="${escapeAttr(label)}" data-speak="${escapeAttr(speak)}" data-icon="${item.icon}">${ICONS[item.icon] || ""}<div class="label">${escapeAttr(label)}</div></div>`;
+    }).join("");
   } else {
     DOM.triageBar.classList.remove("open");
     DOM.dynamicCommGrid.classList.remove("triage-grid");
     const menu = MENUS[state.activeMenu] || MENUS.main;
-    let displayTitle = menu.title;
+    const locMenu = (pack.menus && pack.menus[state.activeMenu]) || null;
+    let displayTitle = locMenu ? locMenu.title : menu.title;
     if (state.activeMenu === "painIntensity" && state.painDraft.locLabel) {
-      displayTitle = `${state.painDraft.locLabel} – Wie stark?`;
+      displayTitle = `${state.painDraft.locLabel} – ${pack.painIntensityTitle}`;
     } else if (state.activeMenu === "painChar" && state.painDraft.locLabel) {
-      displayTitle = `${state.painDraft.locLabel} (${state.painDraft.nrsRangeText || "NRS"}) – Art?`;
+      displayTitle = `${state.painDraft.locLabel} (${state.painDraft.nrsRangeText || "NRS"}) – ${pack.painCharTitle}`;
     }
-    DOM.commSectionTitle.textContent = state.activeMenu === "main" ? menu.title : `Untermenü: ${displayTitle}`;
-    DOM.submenuTitle.innerHTML = `<span class="submenu-text-label">${displayTitle}</span> ${buildPainStepDots(menu.painStep)}`;
+    DOM.commSectionTitle.textContent = state.activeMenu === "main" ? displayTitle : `Untermenü: ${displayTitle}`;
+    DOM.submenuTitle.innerHTML = `<span class="submenu-text-label">${escapeAttr(displayTitle)}</span> ${buildPainStepDots(menu.painStep)}`;
     DOM.submenuBar.classList.toggle("open", state.activeMenu !== "main");
     DOM.submenuBar.classList.toggle("is-pain-flow", Boolean(menu.painStep));
     DOM.painScalePanel.classList.toggle("open", state.activeMenu === "pain");
-    DOM.dynamicCommGrid.innerHTML = menu.items.map(item => {
+    DOM.dynamicCommGrid.innerHTML = menu.items.map((item, idx) => {
+      const locEntry = locMenu && locMenu.items ? locMenu.items[idx] : null;
+      const isTuple = Array.isArray(locEntry);
+      const label = locEntry ? (isTuple ? locEntry[0] : locEntry) : item.label;
+      const speak = locEntry ? (isTuple ? locEntry[1] : locEntry) : (item.speak || item.label);
       const isBack = Boolean(item.action && item.action.startsWith("back"));
       const cls = isBack ? "comm-tile back-tile gaze-target" : `comm-tile tone-${item.tone} gaze-target`;
       const badge = item.hasSubmenu ? `<span class="tile-badge-sub" aria-hidden="true">${SUBMENU_BADGE_SVG}</span>` : "";
       const subNum = item.subNum ? `<div class="sub-num">${item.subNum}</div>` : "";
-      return `<div class="${cls}" data-label="${item.label}" data-speak="${item.speak || item.label}" data-icon="${item.icon || ""}" data-submenu="${item.submenu || ""}" data-action="${item.action || ""}" data-pain-loc="${item.painLoc ? "1" : ""}" data-pain-int="${item.painInt ? "1" : ""}" data-nrs-val="${item.nrsVal !== undefined ? item.nrsVal : ""}" data-nrs-range="${item.subNum || ""}" data-pain-char="${item.painCharVal || ""}">${badge}${ICONS[item.icon] || ""}<div class="label">${item.label}</div>${subNum}</div>`;
+      return `<div class="${cls}" data-label="${escapeAttr(label)}" data-speak="${escapeAttr(speak)}" data-icon="${item.icon || ""}" data-submenu="${item.submenu || ""}" data-action="${item.action || ""}" data-pain-loc="${item.painLoc ? "1" : ""}" data-pain-int="${item.painInt ? "1" : ""}" data-nrs-val="${item.nrsVal !== undefined ? item.nrsVal : ""}" data-nrs-range="${item.subNum || ""}" data-pain-char="${item.painCharVal || ""}" data-pain-char-label="${item.painCharVal ? escapeAttr(label) : ""}">${badge}${ICONS[item.icon] || ""}<div class="label">${escapeAttr(label)}</div>${subNum}</div>`;
     }).join("");
   }
   DOM.dynamicCommGrid.querySelectorAll(".comm-tile").forEach(el => {
@@ -2734,16 +3197,70 @@ function renderDebugCanvas() {
 }
 
 /* === 5. AUDIO / TTS === */
-function speakGerman(text, forceSpeak = false) {
+function unlockSpeechSynthesis() {
+  if (state.ttsUnlocked || !("speechSynthesis" in window)) return;
+  try {
+    const utt = new SpeechSynthesisUtterance("");
+    utt.volume = 0;
+    utt.rate = 10;
+    window.speechSynthesis.speak(utt);
+    if (typeof window.speechSynthesis.getVoices === "function") {
+      window.speechSynthesis.getVoices();
+    }
+    state.ttsUnlocked = true;
+  } catch {}
+}
+
+function findMatchingVoice(targetLang) {
+  if (!("speechSynthesis" in window) || typeof window.speechSynthesis.getVoices !== "function") return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  if (!voices.length) return null;
+  const norm = (targetLang || "de-DE").toLowerCase();
+  const base = norm.split("-")[0];
+  return voices.find(v => (v.lang || "").toLowerCase() === norm && v.localService)
+    || voices.find(v => (v.lang || "").toLowerCase() === norm)
+    || voices.find(v => (v.lang || "").toLowerCase().startsWith(base) && v.localService)
+    || voices.find(v => (v.lang || "").toLowerCase().startsWith(base))
+    || null;
+}
+
+function speakText(text, forceSpeak = false, langOverride = null) {
   if (state.dryRun && !forceSpeak) return;
   if ("speechSynthesis" in window) {
-    window.speechSynthesis.cancel();
-    const utt = new SpeechSynthesisUtterance(text); utt.lang = "de-DE"; utt.rate = 0.95;
-    window.speechSynthesis.speak(utt);
+    try {
+      window.speechSynthesis.cancel();
+      const targetLang = langOverride || getLangPack().ttsLang;
+      const utt = new SpeechSynthesisUtterance(text);
+      utt.lang = targetLang;
+      const voice = findMatchingVoice(targetLang);
+      if (voice) utt.voice = voice;
+      utt.rate = 0.95;
+      window.speechSynthesis.speak(utt);
+    } catch {}
   }
 }
 
-function finalizeSelection(displayLabel, speakText, iconKey, now, source) {
+/* === OFFLINE-PWA SERVICE WORKER REGISTRIERUNG === */
+function registerOfflineServiceWorker() {
+  if (!DOM.drawerOfflineStatus) return;
+  const isSecureContextForSw = (window.location.protocol === "https:" || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+  if (!("serviceWorker" in navigator) || !isSecureContextForSw) {
+    DOM.drawerOfflineStatus.textContent = window.location.protocol === "file:" ? "Offline-Modus: Lokale Datei (Touch)" : "Offline-Cache: Nur über HTTPS";
+    return;
+  }
+  navigator.serviceWorker.register("./sw.js").then(() => {
+    DOM.drawerOfflineStatus.textContent = navigator.onLine ? "Offline-PWA: Aktiv & gecacht" : "Offline-PWA: Aktiv (Flugmodus)";
+    logEvent("Offline-PWA Service Worker aktiv (App & MediaPipe werden lokal gecacht).");
+  }).catch(() => {
+    DOM.drawerOfflineStatus.textContent = "Offline-Cache: Nicht registriert";
+  });
+}
+window.addEventListener("online", () => { if (DOM.drawerOfflineStatus) DOM.drawerOfflineStatus.textContent = "Offline-PWA: Online (Cache aktiv)"; });
+window.addEventListener("offline", () => { if (DOM.drawerOfflineStatus) DOM.drawerOfflineStatus.textContent = "Offline-PWA: Flugmodus / Offline"; });
+window.addEventListener("pointerdown", unlockSpeechSynthesis, { once: true, passive: true });
+window.addEventListener("touchstart", unlockSpeechSynthesis, { once: true, passive: true });
+
+function finalizeSelection(displayLabel, spokenText, iconKey, now, source) {
   state.hitCounter++;
   if (state.focusEnterTime > 0 && now > state.focusEnterTime) {
     state.evalMetrics.hitDurationsMs.push(Math.round(now - state.focusEnterTime));
@@ -2758,7 +3275,7 @@ function finalizeSelection(displayLabel, speakText, iconKey, now, source) {
   DOM.selectedBannerText.textContent = `Auswahl: ${displayLabel}`;
   DOM.selectedBanner.classList.add("visible");
   state.rectsDirty = true;
-  speakGerman(speakText);
+  speakText(spokenText);
   showConfirmOverlay(iconKey, displayLabel);
   logEvent(`AUSGELÖST (#${state.hitCounter} / ${source}): „${displayLabel}“`);
   if (source === "Dwell") state.dwellTriggeredForCurrentHover = true;
@@ -2808,26 +3325,28 @@ function triggerTarget(hitTarget, now, source = "2×-Blinzeln") {
   }
 
   if (painCharVal) {
+    const pack = getLangPack();
     const charChoice = painCharVal === "__NONE__" ? null : painCharVal;
+    const charDisplayLabel = charChoice ? (hitTarget.dataset.painCharLabel || charChoice) : null;
     state.lastPainChar = charChoice;
     syncPainScaleUI();
-    const locLabel = state.painDraft.locLabel || "Schmerz";
-    const locSpeak = state.painDraft.locSpeak || "Ich habe Schmerzen.";
+    const locLabel = state.painDraft.locLabel || pack.painGenericLabel;
+    const locSpeak = state.painDraft.locSpeak || pack.painGenericSpeak;
     const locIcon = state.painDraft.locIcon || "pain";
     const uiDetails = [];
     const speakDetails = [];
     if (state.lastPainNrs !== null) {
       uiDetails.push(`NRS ${state.painDraft.nrsRangeText || (state.lastPainNrs + "/10")}`);
-      speakDetails.push(`Stärke ${state.lastPainNrs} von 10`);
+      speakDetails.push(pack.painStrengthSpeak.replace("{nrs}", String(state.lastPainNrs)));
     }
-    if (charChoice) {
-      uiDetails.push(charChoice);
-      speakDetails.push(charChoice);
+    if (charDisplayLabel) {
+      uiDetails.push(charDisplayLabel);
+      speakDetails.push(charDisplayLabel);
     }
     const displayLabel = uiDetails.length ? `${locLabel} – ${uiDetails.join(", ")}` : locLabel;
-    const speakText = speakDetails.length ? `${locSpeak} (${speakDetails.join(", ")})` : locSpeak;
+    const spokenText = speakDetails.length ? `${locSpeak} (${speakDetails.join(", ")})` : locSpeak;
     renderMenu("main");
-    finalizeSelection(displayLabel, speakText, locIcon, now, source);
+    finalizeSelection(displayLabel, spokenText, locIcon, now, source);
     return;
   }
 
@@ -2841,6 +3360,7 @@ function exportAnonymizedEvaluation() {
     : 0;
   const payload = {
     appVersion: APP_META.version,
+    activeLanguage: state.lang,
     exportTimestamp: new Date().toISOString(),
     sessionStartIso: m.sessionStartIso,
     trackingModeCurrent: state.poseMode,
@@ -2940,6 +3460,7 @@ function processFrame(now, token) {
   updateCursorAndDwell(now);
   if (now - fpsLastTime >= 1000) {
     if (!state.patientCleanMode) DOM.fpsCounter.textContent = `${fpsFrames} FPS (${state.mpDelegate})`;
+    if (DOM.drawerProtoStatus) DOM.drawerProtoStatus.textContent = `Prototyp • ${fpsFrames} FPS (${state.mpDelegate}) • RAM-only`;
     fpsFrames = 0; fpsLastTime = now;
   }
   state.rafId = requestAnimationFrame((t) => processFrame(t, token));
@@ -3056,7 +3577,7 @@ function executeSessionReset() {
   state.poseMode = "strict2D"; DOM.btnPoseMixMode.textContent = "Tracking: 4-Pkt 2D (Streng)";
   state.autoDriftComp = true; DOM.btnAutoDriftToggle.textContent = "Auto-Kissen-Drift: AN"; DOM.btnAutoDriftToggle.classList.add("active-toggle");
   state.showFullMesh = !isMobileDevice; syncMeshButton();
-  state.blinkWindowMs = APP_META.defaultBlinkWindowMs; localStorage.removeItem(STORAGE_KEY_BLINK_WINDOW);
+  state.blinkWindowMs = APP_META.defaultBlinkWindowMs;
   DOM.sliderBlinkWindow.value = String(APP_META.defaultBlinkWindowMs); DOM.valBlinkWindow.textContent = `${APP_META.defaultBlinkWindowMs} ms`;
   state.evalMetrics = { sessionStartIso: new Date().toISOString(), hitDurationsMs: [], blinkStarts: 0, blinkAborts: 0, recenterCount: 0, stepAutoReleaseCount: 0, watchdogFallbacks: 0, occlusionEvents: 0, hitsStrict2D: 0, hitsMean2D: 0 };
 
@@ -3067,8 +3588,8 @@ function executeSessionReset() {
 
   syncPainScaleUI(); BlinkUI.reset(); DOM.gazeProgressCircle.style.strokeDashoffset = 138;
   core2DStabilizer.reset();
-  state.rectsDirty = true; syncControlModeUI(); renderMenu("main"); captureNeutralZeroPoint(false);
-  logEvent("Patientenwechsel-Reset abgeschlossen (Protokoll, Wünsche, Schmerzskala, Audio, Kamera & Wake-Lock zurückgesetzt).");
+  state.rectsDirty = true; syncControlModeUI(); state.activeMenu = "main"; setLanguage(APP_META.defaultLang, true); captureNeutralZeroPoint(false);
+  logEvent("Patientenwechsel-Reset abgeschlossen (100 % RAM-only: Sprache auf Deutsch, Protokoll, Wünsche, Schmerzskala, Audio, Kamera & Wake-Lock zurückgesetzt).");
 }
 
 const markRectsDirty = () => { state.rectsDirty = true; };
@@ -3076,8 +3597,9 @@ window.addEventListener("resize", markRectsDirty);
 window.addEventListener("scroll", markRectsDirty, { passive: true });
 window.addEventListener("orientationchange", markRectsDirty);
 
-document.getElementById("btnStartCamera").addEventListener("click", () => startCamera(DOM.cameraSelect.value || null));
+document.getElementById("btnStartCamera").addEventListener("click", () => { unlockSpeechSynthesis(); startCamera(DOM.cameraSelect.value || null); });
 DOM.cameraSelect.addEventListener("change", () => { if (state.running && DOM.cameraSelect.value) startCamera(DOM.cameraSelect.value); });
+DOM.langSelect.addEventListener("change", (e) => setLanguage(e.target.value));
 DOM.btnDelegateToggle.addEventListener("click", async () => {
   const next = state.mpDelegate === "GPU" ? "CPU" : "GPU";
   state.autoSwitchedToCpu = (next === "CPU");
@@ -3107,6 +3629,7 @@ DOM.btnCloseOnboarding.addEventListener("click", closeOnboardingModal);
 DOM.onboardingModal.addEventListener("click", (e) => { if (e.target === DOM.onboardingModal) closeOnboardingModal(); });
 
 DOM.btnCompactCamPause.addEventListener("click", () => {
+  unlockSpeechSynthesis();
   if (!state.running) startCamera(DOM.cameraSelect.value || null);
   else setManualPaused(!state.manualPaused);
 });
@@ -3133,15 +3656,29 @@ DOM.btnDrawerReset.addEventListener("click", () => { closeCareDrawer(); openRese
 
 DOM.btnNightSoftToggle.addEventListener("click", () => { state.nightSoftMode = !state.nightSoftMode; syncNightSoftButton(); });
 DOM.btnReadLastThree.addEventListener("click", () => {
-  const summary = state.recentRequests.length
+  const hasItems = state.recentRequests.length > 0;
+  const summary = hasItems
     ? `Zuletzt gemeldet: ${state.recentRequests.join(". ")}.`
     : "Es wurden in dieser Sitzung noch keine Wünsche gemeldet.";
   DOM.selectedBannerText.textContent = summary;
   DOM.selectedBanner.classList.add("visible");
-  speakGerman(summary, true);
+  speakText(summary, true, hasItems ? getLangPack().ttsLang : "de-DE");
   logEvent(`Vorlesen: ${summary}`);
 });
 DOM.btnExportEval.addEventListener("click", exportAnonymizedEvaluation);
+DOM.btnOpenIconGallery.addEventListener("click", openIconGallery);
+DOM.btnCloseIconGallery.addEventListener("click", closeIconGallery);
+DOM.iconGalleryModal.addEventListener("click", (e) => { if (e.target === DOM.iconGalleryModal) closeIconGallery(); });
+DOM.btnGalleryZeroText.addEventListener("click", (e) => {
+  const on = DOM.iconGalleryGrid.classList.toggle("sim-zerotext");
+  e.target.textContent = on ? "Zero-Text-Test: AN" : "Zero-Text-Test: AUS";
+  e.target.classList.toggle("active-toggle", on);
+});
+DOM.btnGalleryBlur.addEventListener("click", (e) => {
+  const on = DOM.iconGalleryGrid.classList.toggle("sim-blur");
+  e.target.textContent = on ? "Ohne-Brille-Simulation: AN" : "Ohne-Brille-Simulation: AUS";
+  e.target.classList.toggle("active-toggle", on);
+});
 DOM.painCharButtons.querySelectorAll(".pain-char-btn").forEach(btn => {
   btn.addEventListener("click", () => {
     state.lastPainChar = state.lastPainChar === btn.dataset.char ? null : btn.dataset.char;
@@ -3197,10 +3734,12 @@ DOM.sliderPitchBoost.addEventListener("input", (e) => { state.pitchBoost = parse
 DOM.sliderStabilize.addEventListener("input", (e) => { state.stabilize = parseFloat(e.target.value); DOM.valStabilize.textContent = state.stabilize.toFixed(2); updateFilterParams(); });
 DOM.sliderDwell.addEventListener("input", (e) => { state.dwellDuration = parseInt(e.target.value, 10); DOM.valDwell.textContent = `${state.dwellDuration} ms`; });
 DOM.sliderBlinkWindow.value = String(state.blinkWindowMs); DOM.valBlinkWindow.textContent = `${state.blinkWindowMs} ms`;
-DOM.sliderBlinkWindow.addEventListener("input", (e) => { state.blinkWindowMs = parseInt(e.target.value, 10); DOM.valBlinkWindow.textContent = `${state.blinkWindowMs} ms`; localStorage.setItem(STORAGE_KEY_BLINK_WINDOW, String(state.blinkWindowMs)); });
+DOM.sliderBlinkWindow.addEventListener("input", (e) => { state.blinkWindowMs = parseInt(e.target.value, 10); DOM.valBlinkWindow.textContent = `${state.blinkWindowMs} ms`; });
 
+if (DOM.quickDyspneaIcon) DOM.quickDyspneaIcon.innerHTML = ICONS.lungs;
+initLangControls();
 syncAudioModeUI(); syncSensitivityUI(); syncControlModeUI(); syncDelegateButton(); syncMeshButton(); syncPatientViewButton(); syncNightSoftButton(); syncPainScaleUI(); syncCompactAndDrawerUI();
-renderMenu("main"); populateCameraList(); initMediaPipeFaceLandmarker();
+setLanguage(state.lang, true); registerOfflineServiceWorker(); populateCameraList(); initMediaPipeFaceLandmarker();
 </script>
 </body>
 </html>
