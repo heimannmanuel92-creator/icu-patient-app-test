@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <!--
-ICU-Speak Pro – v0.13.1 (Basis: v0.13.0)
+ICU-Speak Pro – v0.13.2 (Basis: v0.13.1)
 Stand: 2026-12-24
 Modus: Patienten-Kommunikation (Offline-First / Intermittierender Zimmer-Einsatz)
 Anwendungsplanung: Temporärer/intermittierender Einsatz am Krankenbett (Pflege, Ärzte, Angehörige); kein dauerhaftes Unattended-Monitoring, keine externe Alarmierung, striktes Zero-Storage (100 % RAM-only – keine Datenspeicherung auf dem Gerät).
@@ -19,7 +19,7 @@ Letzte Änderung (v0.12.0 – Prototyp-Härtung: Zero-Storage, Cross-Device iOS/
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="theme-color" content="#0B0F17" />
 <link rel="manifest" href="./manifest.webmanifest" />
-<title>ICU-Speak Pro v0.13.1 (Prototyp) – Offline-First Patienten-Kommunikation</title>
+<title>ICU-Speak Pro v0.13.2 (Prototyp) – Offline-First Patienten-Kommunikation</title>
 <style>
 :root {
   --bg-primary: #0B0F17;
@@ -1055,7 +1055,7 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
 
 <header>
   <div class="brand">
-    <span class="brand-badge dev-only-control">v0.13.1</span>
+    <span class="brand-badge dev-only-control">v0.13.2</span>
     <h1>ICU-Speak Pro – Patienten-Kommunikation</h1>
   </div>
   <div class="controls-group">
@@ -1342,14 +1342,14 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
       </div>
       <div style="margin-top:8px;">
         <div style="font-size:0.74rem; color:var(--text-secondary); margin-bottom:4px;">System- &amp; MediaPipe-Protokoll (letzte 40 Einträge):</div>
-        <div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.13.1 bereit (60Hz-Smooth-Cursor, Touchpad-Gleiter, Auto-Scanning, Duotone-Icons, Pflege/Arzt/Angehörige, Live-Frage &amp; 6 Sprachen – 100 % RAM-only).</div>
+        <div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.13.2 bereit (Smartphone-CPU-Stabilität, 60Hz-Smooth-Cursor, Touchpad-Gleiter, Auto-Scanning, Duotone-Icons, Pflege/Arzt/Angehörige &amp; 6 Sprachen – 100 % RAM-only).</div>
       </div>
     </section>
   </aside>
 </main>
 
 <footer class="app-footer">
-  <span>ICU-Speak Pro • Version <strong>v0.13.1</strong> (Prototyp) • Stand: 2026-12-24</span>
+  <span>ICU-Speak Pro • Version <strong>v0.13.2</strong> (Prototyp) • Stand: 2026-12-24</span>
   <span>Zero-Storage (100 % RAM-only) • Offline-First PWA • 6 Sprachen (DE, TR, RU, AR, PL, UK)</span>
 </footer>
 
@@ -1361,7 +1361,7 @@ const forceDebugMode = urlParams.get("debug") === "1";
 
 const APP_META = {
   name: "ICU-Speak Pro",
-  version: "0.13.1",
+  version: "0.13.2",
   stage: "Prototype",
   date: "2026-12-24",
   defaultLang: "de",
@@ -2051,8 +2051,8 @@ const state = {
   hysteresisPx: APP_META.defaultHysteresisPx,
   focusDebounceMs: APP_META.defaultFocusDebounceMs,
   candidateEl: null, candidateSince: 0,
-  faceLandmarker: null, mpReady: false, mpDelegate: "GPU", mpSwitching: false,
-  lastVideoTime: -1, slowFramesStreak: 0, autoSwitchedToCpu: false,
+  faceLandmarker: null, mpReady: false, mpDelegate: isMobileDevice ? "CPU" : "GPU", mpSwitching: false,
+  lastVideoTime: -1, slowFramesStreak: 0, gpuEmptyStreak: 0, autoSwitchedToCpu: false,
   showFullMesh: !isMobileDevice,
   poseMode: "mean2D",
   autoDriftComp: true,
@@ -2095,7 +2095,7 @@ const state = {
   ],
   hasKeyLandmarks: false,
   lastTelemetryUpdate: 0, lastTeleEulerText: "", lastTeleDeltaText: "", lastTeleBlinkText: "",
-  logEntries: ["[System] ICU-Speak Pro v0.13.1 bereit (60Hz-Smooth-Cursor, Touchpad-Gleiter, Auto-Scanning, Duotone-Icons, Pflege/Arzt/Angehörige, Live-Frage & 6 Sprachen – 100 % RAM-only)."],
+  logEntries: ["[System] ICU-Speak Pro v0.13.2 bereit (Smartphone-CPU-Stabilität, 60Hz-Smooth-Cursor, Touchpad-Gleiter, Auto-Scanning, Duotone-Icons, Pflege/Arzt/Angehörige & 6 Sprachen – 100 % RAM-only)."],
   activeMenu: "main", hitCounter: 0, hoveredEl: null, hoverStart: null, focusEnterTime: 0,
   headGain: APP_META.defaultHeadGain, accelCurve: APP_META.defaultAccelCurve,
   pitchBoost: APP_META.defaultPitchBoost, stabilize: APP_META.defaultStabilize, poseDeadzone: APP_META.defaultHoldDeadzone,
@@ -3054,8 +3054,11 @@ async function startCamera(preferredDeviceId = null) {
     DOM.video.srcObject = state.stream;
     await DOM.video.play();
     state.running = true; state.hasNeutralPose = false; state.lastVideoTime = -1;
-    state.slowFramesStreak = 0; state.occlusionPaused = false; state.stillSince = 0;
+    state.slowFramesStreak = 0; state.gpuEmptyStreak = 0; state.occlusionPaused = false; state.stillSince = 0;
     state.highpassOffsetX = 0; state.highpassOffsetY = 0; state.lastHighpassTime = 0; state.highpassHoldReason = "";
+    state.gazeX = window.innerWidth / 2; state.gazeY = window.innerHeight / 2;
+    state.targetGazeX = state.gazeX; state.targetGazeY = state.gazeY;
+    state.lastCursorFrameTime = performance.now(); state.lastTouchpadTime = performance.now();
     DOM.occlusionBadge.classList.remove("visible");
     hidePatientCameraAlert();
     core2DStabilizer.reset(); filterX.reset(); filterY.reset();
@@ -3362,10 +3365,28 @@ function writeTelemetryThrottled(now, eulerText, deltaText, blinkText) {
 }
 
 function processMediaPipeResults(results, now) {
-  if (!results || !results.faceLandmarks || results.faceLandmarks.length === 0) {
+  const hasFace = Boolean(results && results.faceLandmarks && results.faceLandmarks.length > 0 && results.faceLandmarks[0].length > 362);
+  let validLandmarks = false;
+  if (hasFace) {
+    const lmCheck = results.faceLandmarks[0];
+    const p6 = lmCheck[6], p197 = lmCheck[197], p133 = lmCheck[133], p362 = lmCheck[362];
+    const allFinite = [p6, p197, p133, p362].every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x > 0.005 && p.x < 0.995 && p.y > 0.005 && p.y < 0.995);
+    if (allFinite && Math.hypot(p362.x - p133.x, p362.y - p133.y) >= 0.02) validLandmarks = true;
+  }
+  if (!validLandmarks) {
     state.lostFramesCount++;
+    /* GPU-Empty-Watchdog: Falls Mobile-WebGL-GPU dauerhaft leere Ergebnisse liefert, automatisch auf CPU wechseln */
+    if (!state.hasNeutralPose && state.mpDelegate === "GPU" && !state.autoSwitchedToCpu) {
+      state.gpuEmptyStreak++;
+      if (state.gpuEmptyStreak >= 24) {
+        state.autoSwitchedToCpu = true; state.gpuEmptyStreak = 0; state.evalMetrics.watchdogFallbacks++;
+        logEvent("Watchdog: GPU erkennt kein Gesicht – wechsle automatisch auf stabile CPU-Engine.");
+        initMediaPipeFaceLandmarker("CPU");
+        return;
+      }
+    }
     if (state.lostFramesCount >= 6) {
-      if (!state.occlusionPaused) {
+      if (state.hasNeutralPose && !state.occlusionPaused) {
         state.occlusionPaused = true;
         state.evalMetrics.occlusionEvents++;
         DOM.occlusionBadge.classList.add("visible");
@@ -3379,6 +3400,7 @@ function processMediaPipeResults(results, now) {
     }
     return;
   }
+  state.gpuEmptyStreak = 0;
   if (state.occlusionPaused) {
     state.occlusionPaused = false;
     DOM.occlusionBadge.classList.remove("visible");
@@ -3930,6 +3952,10 @@ function updateCursorAndDwell(now) {
     ensureStepFocusInitialized(now); DOM.gazeProgressCircle.style.strokeDashoffset = 138; clearTileProgress(state.hoveredEl); return;
   }
   if (state.occlusionPaused) return;
+  if (state.running && !state.hasNeutralPose) {
+    state.targetGazeX = window.innerWidth / 2;
+    state.targetGazeY = window.innerHeight / 2;
+  }
   /* 60/120-Hz Display-Interpolation: butterweiche Cursor-Bewegung zwischen Kamera-Frames */
   const dtDisp = state.lastCursorFrameTime > 0 ? Math.max(0.004, Math.min(0.05, (now - state.lastCursorFrameTime) / 1000)) : 0.016;
   state.lastCursorFrameTime = now;
