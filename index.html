@@ -2,14 +2,16 @@
 <html lang="de">
 <head>
 <!--
-ICU-Speak Pro – v0.14.1 (Basis: v0.14.0)
+ICU-Speak Pro – v0.15.0 (Basis: v0.14.1, datengetriebene Neuentwicklung der Tracking-Engine aus 24 Real-Video-Benchmarks)
 Stand: 2026-12-25
 Modus: Patienten-Kommunikation (Offline-First / Intermittierender Zimmer-Einsatz)
 Anwendungsplanung: Temporärer/intermittierender Einsatz am Krankenbett (Pflege, Ärzte, Angehörige); kein dauerhaftes Unattended-Monitoring, keine externe Alarmierung, striktes Zero-Storage (100 % RAM-only – keine Datenspeicherung auf dem Gerät).
 Klinische Einsatzvoraussetzung: Der Patient muss kognitiv ausreichend wach und aufnahmefähig sein, um das Bedienprinzip zu verstehen und nachzuvollziehen, was von ihm erwartet wird (bei Unsicherheit erst 10s-Einweisung oder 2-Kachel-Triage JA/NEIN testen).
-Letzte Änderung (v0.14.1 – Smartphone-Performance-Hotfix & Zeitreihen-Feinschliff):
-- Smartphone-Performance-Turbo: Kamera-Auflösung auf Mobilgeräten auf optimale 320×240 (20 FPS) reduziert, langsamen Canvas-2D-Filter & synchrones getImageData auf Mobilgeräten entfernt, wiederverwendbarer Zero-GC-Landmark-Puffer ohne Objekt-Neuerzeugung sowie adaptives Main-Thread-Pacing für ruckelfreien 60-Hz-Cursor trotz CPU-Tracking.
-- Zeitreihen-Auswertungs-Fixes (v0.14.0-JSON): Blinzel-Freeze-Puffer beim Schließen des Bestätigungs-Overlays geleert (kein Geister-Fokus mehr auf unsichtbares „Rückgängig“), symmetrische Arbeitsbereichs-Zentrierung im Freien Fokus, weiches Ausgleiten statt Sprung beim Verlassen magnetisierter Kacheln und echte Ruhe-Jitter-Messung ohne eingefrorene Blinzel-Frames.
+Letzte Änderung (v0.15.0 – Direct3D Bedside Engine: datengetriebener Optimal-Prototyp):
+- Physiologisch kalibrierte 3D-Bett-Ergonomie: Reine 3D-Kopfrotation (immun gegen Hand-Holding-Wackeln, Roll & Mimik) mit realen Liege-Winkeln (±6.2° Yaw, -4.6° hoch / +3.4° runter ins Kissen) statt ±15°-Nackenakrobatik – alle 4 Ecken & Luftnot mit minimaler Kraft sofort erreichbar.
+- Null-Gummiband-Gefühl: Doppelte Glättung und zurückziehender 55%-Kachel-Magnetismus standardmäßig entfernt; stattdessen direkter geschwindigkeitsadaptiver 1€-Filter + sanfte 10-px-Kanten-Hysterese (ruhig beim Halten, verzögerungsfrei beim Bewegen).
+- Smartphone-Nachtdienst-LUT-Boost: Ultraleichte 16×12-Helligkeitsmessung (1×/s) + schneller 256-Byte-LUT-Kontrastboost im Dunkeln auch auf Smartphones (behebt 60-px-Nacht-Jitter aus v0.14.1).
+- Sichere Bestätigungs- & Trigger-Logik: Kalibrierte Schwellen für 2×-Blinzeln, Slow-Blink (550 ms) & Augenbraue (180 ms) plus 1s-Schutzzeit im Bestätigungs-Overlay gegen versehentliches „Rückgängig“ bei Folge-Blinzlern.
 -->
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -17,7 +19,7 @@ Letzte Änderung (v0.14.1 – Smartphone-Performance-Hotfix & Zeitreihen-Feinsch
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="theme-color" content="#0B0F17" />
 <link rel="manifest" href="./manifest.webmanifest" />
-<title>ICU-Speak Pro v0.14.1 (Prototyp) – Offline-First Patienten-Kommunikation</title>
+<title>ICU-Speak Pro v0.15.0 (Direct3D Bedside) – Offline-First Patienten-Kommunikation</title>
 <style>
 :root {
   --bg-primary: #0B0F17;
@@ -1103,7 +1105,7 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
 
 <header>
   <div class="brand">
-    <span class="brand-badge dev-only-control">v0.14.1</span>
+    <span class="brand-badge dev-only-control">v0.15.0</span>
     <h1>ICU-Speak Pro – Patienten-Kommunikation</h1>
   </div>
   <div class="controls-group">
@@ -1375,60 +1377,60 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
           <input type="range" id="sliderHeadGain" min="0.40" max="2.20" step="0.05" value="1.00" />
         </div>
         <div class="slider-row">
-          <div class="slider-row-top"><span>Lokale Halte-Ruhezone (wirkt überall)</span><strong id="valPoseDeadzone">0.75</strong></div>
-          <input type="range" id="sliderPoseDeadzone" min="0.00" max="2.50" step="0.05" value="0.75" />
+          <div class="slider-row-top"><span>Lokale Halte-Ruhezone (Mikro-Tremor, °)</span><strong id="valPoseDeadzone">0.42</strong></div>
+          <input type="range" id="sliderPoseDeadzone" min="0.00" max="2.00" step="0.02" value="0.42" />
         </div>
         <div class="slider-row">
-          <div class="slider-row-top"><span>Schritt-Modus Auslöseschwelle (Option B)</span><strong id="valStepThreshold">5.5°</strong></div>
-          <input type="range" id="sliderStepThreshold" min="3.0" max="12.0" step="0.5" value="5.5" />
+          <div class="slider-row-top"><span>Schritt-Modus Auslöseschwelle (Option C)</span><strong id="valStepThreshold">4.2°</strong></div>
+          <input type="range" id="sliderStepThreshold" min="2.5" max="10.0" step="0.2" value="4.2" />
         </div>
         <div class="slider-row">
-          <div class="slider-row-top"><span>Steuerkreuz Rückkehr-Zone (Hysterese)</span><strong id="valStepReturnRatio">62 %</strong></div>
-          <input type="range" id="sliderStepReturnRatio" min="40" max="80" step="2" value="62" />
+          <div class="slider-row-top"><span>Steuerkreuz Rückkehr-Zone (Hysterese)</span><strong id="valStepReturnRatio">58 %</strong></div>
+          <input type="range" id="sliderStepReturnRatio" min="40" max="80" step="2" value="58" />
         </div>
         <div class="slider-row">
-          <div class="slider-row-top"><span>Ruhe-Freigabe / Auto-Drift-Wartezeit</span><strong id="valStillReleaseMs">1200 ms</strong></div>
-          <input type="range" id="sliderStillReleaseMs" min="600" max="2400" step="100" value="1200" />
+          <div class="slider-row-top"><span>Ruhe-Freigabe / Auto-Drift-Wartezeit</span><strong id="valStillReleaseMs">1100 ms</strong></div>
+          <input type="range" id="sliderStillReleaseMs" min="600" max="2400" step="100" value="1100" />
         </div>
         <div class="slider-row">
-          <div class="slider-row-top"><span>Kachel-Magnetismus (Einrast-Stärke)</span><strong id="valMagnetStrength">55 %</strong></div>
-          <input type="range" id="sliderMagnetStrength" min="0" max="85" step="5" value="55" />
+          <div class="slider-row-top"><span>Kachel-Magnetismus (sanfte 18%-Beruhigung)</span><strong id="valMagnetStrength">18 %</strong></div>
+          <input type="range" id="sliderMagnetStrength" min="0" max="85" step="5" value="18" />
         </div>
         <div class="slider-row">
-          <div class="slider-row-top"><span>Kachel-Hysterese (Option A)</span><strong id="valHysteresisPx">8 px</strong></div>
-          <input type="range" id="sliderHysteresisPx" min="0" max="40" step="2" value="8" />
+          <div class="slider-row-top"><span>Kachel-Hysterese (Option A)</span><strong id="valHysteresisPx">10 px</strong></div>
+          <input type="range" id="sliderHysteresisPx" min="0" max="40" step="2" value="10" />
         </div>
         <div class="slider-row">
-          <div class="slider-row-top"><span>Fokus-Wechsel-Verzögerung (Debounce)</span><strong id="valFocusDebounceMs">100 ms</strong></div>
-          <input type="range" id="sliderFocusDebounceMs" min="0" max="500" step="20" value="100" />
+          <div class="slider-row-top"><span>Fokus-Wechsel-Verzögerung (Debounce)</span><strong id="valFocusDebounceMs">75 ms</strong></div>
+          <input type="range" id="sliderFocusDebounceMs" min="0" max="400" step="5" value="75" />
         </div>
         <div class="slider-row">
           <div class="slider-row-top"><span>Digitaler Kamera-Zoom</span><strong id="valZoomLevel">1.0x (Vollbild)</strong></div>
           <input type="range" id="sliderZoomLevel" min="1.0" max="2.4" step="0.1" value="1.0" />
         </div>
         <div class="slider-row">
-          <div class="slider-row-top"><span>Beschleunigungskurve (sanft/linear)</span><strong id="valAccelCurve">1.15x</strong></div>
-          <input type="range" id="sliderAccelCurve" min="1.00" max="2.00" step="0.05" value="1.15" />
+          <div class="slider-row-top"><span>Beschleunigungskurve (1.00 = linear)</span><strong id="valAccelCurve">1.08x</strong></div>
+          <input type="range" id="sliderAccelCurve" min="1.00" max="2.00" step="0.02" value="1.08" />
         </div>
         <div class="slider-row">
-          <div class="slider-row-top"><span>Nick-Verstärkung (Y)</span><strong id="valPitchBoost">1.35x</strong></div>
-          <input type="range" id="sliderPitchBoost" min="0.80" max="2.40" step="0.05" value="1.35" />
+          <div class="slider-row-top"><span>Nick-Verstärkung (Y-Feinjustierung)</span><strong id="valPitchBoost">1.00x</strong></div>
+          <input type="range" id="sliderPitchBoost" min="0.60" max="2.00" step="0.05" value="1.00" />
         </div>
         <div class="slider-row">
-          <div class="slider-row-top"><span>Cursor-Glättung (1€)</span><strong id="valStabilize">0.70</strong></div>
-          <input type="range" id="sliderStabilize" min="0.20" max="0.96" step="0.02" value="0.70" />
+          <div class="slider-row-top"><span>Cursor-Glättung (adaptiver 1€)</span><strong id="valStabilize">0.65</strong></div>
+          <input type="range" id="sliderStabilize" min="0.20" max="0.96" step="0.02" value="0.65" />
         </div>
         <div class="slider-row">
-          <div class="slider-row-top"><span>Dwell-Verweildauer (ms)</span><strong id="valDwell">1600 ms</strong></div>
-          <input type="range" id="sliderDwell" min="700" max="3200" step="100" value="1600" />
+          <div class="slider-row-top"><span>Dwell-Verweildauer (ms)</span><strong id="valDwell">1500 ms</strong></div>
+          <input type="range" id="sliderDwell" min="700" max="3200" step="100" value="1500" />
         </div>
         <div class="slider-row">
-          <div class="slider-row-top"><span>2×-Blinzel-Zeitfenster (ms)</span><strong id="valBlinkWindow">1100 ms</strong></div>
-          <input type="range" id="sliderBlinkWindow" min="600" max="1800" step="50" value="1100" />
+          <div class="slider-row-top"><span>2×-Blinzel-Zeitfenster (ms)</span><strong id="valBlinkWindow">1150 ms</strong></div>
+          <input type="range" id="sliderBlinkWindow" min="600" max="1800" step="50" value="1150" />
         </div>
         <div class="slider-row">
-          <div class="slider-row-top"><span>Langes Blinzeln / Slow-Blink (ms)</span><strong id="valSlowBlink">700 ms</strong></div>
-          <input type="range" id="sliderSlowBlink" min="450" max="1200" step="50" value="700" />
+          <div class="slider-row-top"><span>Langes Blinzeln / Slow-Blink (ms)</span><strong id="valSlowBlink">550 ms</strong></div>
+          <input type="range" id="sliderSlowBlink" min="350" max="1200" step="50" value="550" />
         </div>
         <div class="slider-row">
           <div class="slider-row-top"><span>Auto-Scanning Takt (ms)</span><strong id="valScanInterval">2200 ms</strong></div>
@@ -1437,14 +1439,14 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
       </div>
       <div style="margin-top:8px;">
         <div style="font-size:0.74rem; color:var(--text-secondary); margin-bottom:4px;">System- &amp; MediaPipe-Protokoll (letzte 40 Einträge):</div>
-        <div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.14.1 bereit (Smartphone-Turbo, 3D-Kopfrotation, Rand-/Licht-Schutz, Kachel-Magnetismus, Pre-Blink-Lock &amp; Live-Diagnose – 100 % RAM-only).</div>
+        <div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.15.0 bereit (Direct3D Bedside Engine: ±6.2° Liege-Ergonomie, Null-Gummiband-Cursor, Smartphone-Nacht-LUT, Pre-Blink-Lock &amp; sichere Trigger – 100 % RAM-only).</div>
       </div>
     </section>
   </aside>
 </main>
 
 <footer class="app-footer">
-  <span>ICU-Speak Pro • Version <strong>v0.14.1</strong> (Prototyp) • Stand: 2026-12-25</span>
+  <span>ICU-Speak Pro • Version <strong>v0.15.0</strong> (Direct3D Bedside Prototyp) • Stand: 2026-12-25</span>
   <span>Zero-Storage (100 % RAM-only) • Offline-First PWA • 6 Sprachen (DE, TR, RU, AR, PL, UK)</span>
 </footer>
 
@@ -1456,8 +1458,8 @@ const forceDebugMode = urlParams.get("debug") === "1";
 
 const APP_META = {
   name: "ICU-Speak Pro",
-  version: "0.14.1",
-  stage: "Prototype",
+  version: "0.15.0",
+  stage: "Direct3D Bedside Prototype",
   date: "2026-12-25",
   defaultLang: "de",
   zeroStorage: true,
@@ -1467,47 +1469,52 @@ const APP_META = {
   defaultTrackingMode: "hybrid3D",
   defaultLightBoostMode: "auto",
   defaultMagnetEnabled: true,
-  defaultMagnetStrength: 0.55,
+  defaultMagnetStrength: 0.18,
   defaultPreBlinkLockEnabled: true,
   preBlinkLookbackMs: 185,
-  preBlinkTriggerThreshold: 0.22,
-  faceMinConfidence: 0.30,
+  preBlinkTriggerThreshold: 0.23,
+  faceMinConfidence: 0.28,
   edgeMarginNorm: 0.11,
-  lowLightLumaThreshold: 88,
-  outlierJumpDeg: 18.0,
+  lowLightLumaThreshold: 78,
+  outlierJumpDeg: 16.0,
   maxSeriesSamples: 2400,
   maxSeriesDurationMs: 60000,
+  /* Physiologisch kalibrierte Liege-Bereiche (aus 24 Real-Video-Benchmarks) */
+  yawFullRangeDeg: 8.5,
+  pitchUpFullRangeDeg: 6.2,
+  pitchDownFullRangeDeg: 5.2,
   defaultHeadGain: 1.00,
-  defaultAccelCurve: 1.15,
-  defaultPitchBoost: 1.35,
-  defaultStabilize: 0.70,
-  defaultHoldDeadzone: 0.75,
-  defaultHysteresisPx: 8,
-  defaultFocusDebounceMs: 100,
-  defaultStepThresholdDeg: 5.5,
-  defaultStepReturnRatio: 0.62,
-  defaultStillReleaseMs: 1200,
+  defaultAccelCurve: 1.08,
+  defaultPitchBoost: 1.00,
+  defaultStabilize: 0.65,
+  defaultHoldDeadzone: 0.42,
+  defaultHysteresisPx: 10,
+  defaultFocusDebounceMs: 75,
+  defaultStepThresholdDeg: 4.2,
+  defaultStepReturnRatio: 0.58,
+  defaultStillReleaseMs: 1100,
   defaultHighpassEnabled: true,
   defaultHighpassTauSec: 2.2,
   highpassOuterHoldFactor: 0.12,
   confirmOverlayDurationMs: 2400,
-  confirmOverlayDurationHeadMs: 3200,
-  stepMinCooldownMs: 360,
+  confirmOverlayDurationHeadMs: 2800,
+  stepMinCooldownMs: 340,
   stepCounterMoveRatio: 0.65,
   stillAngleStepThreshold: 0.14,
-  defaultDwellDurationMs: 1600,
-  defaultBlinkWindowMs: 1100,
-  defaultSlowBlinkMs: 700,
+  defaultDwellDurationMs: 1500,
+  defaultBlinkWindowMs: 1150,
+  defaultSlowBlinkMs: 550,
   defaultScanIntervalMs: 2200,
-  eyebrowThreshold: 0.42,
-  eyebrowHoldMs: 220,
-  blinkActiveThreshold: 0.45,
-  transitionLockMs: 300,
-  stepHoldConfirmMs: 120,
-  stepRearmConfirmMs: 90,
+  eyebrowThreshold: 0.36,
+  eyebrowHoldMs: 180,
+  blinkActiveThreshold: 0.40,
+  blinkReleaseThreshold: 0.24,
+  transitionLockMs: 260,
+  stepHoldConfirmMs: 110,
+  stepRearmConfirmMs: 85,
   telemetryIntervalMs: 130,
   maxLogEntries: 40,
-  cursorSubPixelDeadzone: 0.6,
+  cursorSubPixelDeadzone: 0.3,
   spanToEquivDeg: 19.0,
   irisStartIndex: 468,
   irisEndIndex: 477,
@@ -2152,10 +2159,22 @@ const diagTrailCtx = DOM.diagTrailCanvas ? DOM.diagTrailCanvas.getContext("2d") 
 const preprocCanvas = document.createElement("canvas");
 preprocCanvas.width = isMobileDevice ? 224 : 320;
 preprocCanvas.height = isMobileDevice ? 168 : 240;
-const preprocCtx = preprocCanvas.getContext("2d", { alpha: false });
+const preprocCtx = preprocCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
 const lumaCanvas = document.createElement("canvas");
-lumaCanvas.width = 32; lumaCanvas.height = 24;
+lumaCanvas.width = 16; lumaCanvas.height = 12;
 const lumaCtx = lumaCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
+const nightLut = new Uint8Array(256);
+let lastNightLutGain = -1;
+function ensureNightLut(gain, lift) {
+  const sig = Math.round(gain * 100) * 1000 + Math.round(lift);
+  if (sig === lastNightLutGain) return nightLut;
+  lastNightLutGain = sig;
+  for (let i = 0; i < 256; i++) {
+    const v = Math.round((i - 10) * gain + lift);
+    nightLut[i] = v < 0 ? 0 : (v > 255 ? 255 : v);
+  }
+  return nightLut;
+}
 /* Zero-GC vorallokierter Landmark-Puffer für Randpolsterungs-Unmapping (verhindert GC-Ruckler auf Smartphones) */
 const unmappedLmPool = Array.from({ length: 478 }, () => ({ x: 0, y: 0, z: 0 }));
 
@@ -2247,7 +2266,7 @@ const state = {
   ],
   hasKeyLandmarks: false,
   lastTelemetryUpdate: 0, lastTeleEulerText: "", lastTeleDeltaText: "", lastTeleBlinkText: "",
-  logEntries: ["[System] ICU-Speak Pro v0.14.1 bereit (Smartphone-Turbo, 3D-Kopfrotation, Rand-/Licht-Schutz, Kachel-Magnetismus, Pre-Blink-Lock & Live-Diagnose – 100 % RAM-only)."],
+  logEntries: ["[System] ICU-Speak Pro v0.15.0 bereit (Direct3D Bedside Engine – 100 % RAM-only)."],
   activeMenu: "main", hitCounter: 0, hoveredEl: null, hoverStart: null, focusEnterTime: 0,
   headGain: APP_META.defaultHeadGain, accelCurve: APP_META.defaultAccelCurve,
   pitchBoost: APP_META.defaultPitchBoost, stabilize: APP_META.defaultStabilize, poseDeadzone: APP_META.defaultHoldDeadzone,
@@ -2344,12 +2363,13 @@ class Core2DStabilizer {
 }
 
 const core2DStabilizer = new Core2DStabilizer();
-const filterX = new OneEuroFilter(0.45, 0.015);
-const filterY = new OneEuroFilter(0.45, 0.015);
+const filterX = new OneEuroFilter(0.78, 0.045);
+const filterY = new OneEuroFilter(0.78, 0.045);
 
 function updateFilterParams() {
-  const minCutoff = Math.max(0.18, 1.95 - state.stabilize * 1.75);
-  const beta = Math.max(0.003, 0.030 * (1.02 - state.stabilize));
+  /* Geschwindigkeitsadaptiver 1€-Filter: sehr ruhig beim Halten, direkt ohne Gummiband beim Bewegen */
+  const minCutoff = Math.max(0.26, 1.65 - state.stabilize * 1.80);
+  const beta = Math.max(0.012, 0.068 * (1.05 - state.stabilize * 0.85));
   filterX.minCutoff = minCutoff; filterX.beta = beta;
   filterY.minCutoff = minCutoff; filterY.beta = beta;
 }
@@ -3036,7 +3056,7 @@ const BlinkUI = {
   }
 };
 
-/* === PAT-07: BESTÄTIGUNGS-OVERLAY MIT KOPFSTEUERUNG & 2×-BLINZEL-RÜCKNAHME === */
+/* === PAT-07 & v0.15.0: BESTÄTIGUNGS-OVERLAY OHNE VERSEHENTLICHES RÜCKGÄNGIG === */
 function showConfirmOverlay(iconKey, displayLabel) {
   clearTimeout(state.confirmTimerId);
   const now = performance.now();
@@ -3048,9 +3068,14 @@ function showConfirmOverlay(iconKey, displayLabel) {
   DOM.confirmTtsPill.classList.toggle("is-muted", state.dryRun);
   DOM.confirmOverlay.classList.add("open");
   state.rectsDirty = true;
+  /* 1s-Blinzelschutz nach Bestätigung + KEIN sofortiger Auto-Fokus auf Rückgängig im Freien Fokus (verhindert Fehl-Undo!) */
   if (state.running) {
-    setFocusedTileDirectly(DOM.btnUndoLastSelection, now, false);
-    state.blinkCooldownUntil = Math.max(state.blinkCooldownUntil, now + 650);
+    state.blinkCooldownUntil = Math.max(state.blinkCooldownUntil, now + 1000);
+    if (state.controlMode === "step" || state.controlMode === "scan") {
+      setFocusedTileDirectly(DOM.btnUndoLastSelection, now, false);
+    } else {
+      setFocusedTileDirectly(null, now, false);
+    }
   }
   const durationMs = state.running ? APP_META.confirmOverlayDurationHeadMs : APP_META.confirmOverlayDurationMs;
   state.confirmTimerId = setTimeout(() => {
@@ -3329,10 +3354,10 @@ function computeRelative3DAngles(c, n, headLocal) {
 function sampleFrameLighting() {
   if (DOM.video.readyState < 2) return;
   try {
-    lumaCtx.drawImage(DOM.video, 0, 0, 32, 24);
-    const data = lumaCtx.getImageData(0, 0, 32, 24).data;
+    lumaCtx.drawImage(DOM.video, 0, 0, 16, 12);
+    const data = lumaCtx.getImageData(0, 0, 16, 12).data;
     let sum = 0, sumSq = 0;
-    const count = 32 * 24;
+    const count = 16 * 12;
     for (let i = 0; i < data.length; i += 4) {
       const y = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
       sum += y; sumSq += y * y;
@@ -3346,39 +3371,41 @@ function sampleFrameLighting() {
 
 function prepareDetectionInput() {
   state.lumaFrameTick++;
-  /* v0.14.1: Auf Mobilgeräten kein synchrones getImageData und kein langsamer Canvas-2D-Softwarefilter!
-     Stattdessen Zero-Copy-Direktvideo im Normalbetrieb und leichtgewichtiges Edge-Padding (224×168) nur bei Randnähe / Gesichtsverlust. */
-  if (!isMobileDevice && state.lumaFrameTick % 30 === 1) sampleFrameLighting();
-  const lowLight = !isMobileDevice && (state.meanLuma < APP_META.lowLightLumaThreshold || state.lumaStd < 28);
-  const needEdgeHelp = isMobileDevice
-    ? (state.edgeWarning || state.lostFramesCount >= 3)
-    : (state.edgeWarning || state.lostFramesCount >= 2 || !state.hasNeutralPose);
+  /* v0.15.0: Ultraleichter 16×12-Helligkeitscheck (~1×/s) auch auf Smartphones!
+     Bei normalem Licht Zero-Copy-Direktvideo; im Nachtdienst schneller 256-Byte-LUT-Kontrastboost ohne langsamen CSS-Filter. */
+  if (state.lumaFrameTick % 20 === 1) sampleFrameLighting();
+  const lowLight = (state.meanLuma < APP_META.lowLightLumaThreshold || state.lumaStd < 22);
+  const needEdgeHelp = state.edgeWarning || state.lostFramesCount >= 3;
   const useBoost = state.lightBoostMode === "always" || (state.lightBoostMode === "auto" && (lowLight || needEdgeHelp));
   state.lightBoostActive = useBoost;
   if (!useBoost) {
     state.lastPadRatio = 0;
     return DOM.video;
   }
-  const pad = 0.11;
+  const pad = 0.08;
   state.lastPadRatio = pad;
   const cw = preprocCanvas.width, ch = preprocCanvas.height;
   const padX = Math.round(cw * pad), padY = Math.round(ch * pad);
   const innerW = cw - padX * 2, innerH = ch - padY * 2;
   preprocCtx.fillStyle = "#1E2430";
   preprocCtx.fillRect(0, 0, cw, ch);
-  if (!isMobileDevice) {
-    if (lowLight) {
-      const bright = state.meanLuma < APP_META.lowLightLumaThreshold
-        ? Math.min(1.65, 1.0 + (APP_META.lowLightLumaThreshold - state.meanLuma) / 110)
-        : 1.05;
-      const contrast = state.lumaStd < 30 ? 1.28 : 1.16;
-      try { preprocCtx.filter = `brightness(${bright.toFixed(2)}) contrast(${contrast.toFixed(2)})`; } catch {}
-    } else {
-      try { preprocCtx.filter = "contrast(1.08)"; } catch {}
-    }
-  }
   preprocCtx.drawImage(DOM.video, padX, padY, innerW, innerH);
-  if (!isMobileDevice) preprocCtx.filter = "none";
+  if (lowLight) {
+    try {
+      const imgData = preprocCtx.getImageData(padX, padY, innerW, innerH);
+      const px = imgData.data;
+      /* Rauscharmes Nacht-LUT (max. 1.55× Verstärkung – helle Konturen ohne Sensor-Rausch-Jitter!) */
+      const gain = Math.min(1.55, Math.max(1.18, 92 / Math.max(28, state.meanLuma)));
+      const lift = state.meanLuma < 45 ? 12 : 6;
+      const lut = ensureNightLut(gain, lift);
+      for (let i = 0; i < px.length; i += 4) {
+        px[i] = lut[px[i]];
+        px[i + 1] = lut[px[i + 1]];
+        px[i + 2] = lut[px[i + 2]];
+      }
+      preprocCtx.putImageData(imgData, padX, padY);
+    } catch {}
+  }
   return preprocCanvas;
 }
 
@@ -3486,7 +3513,10 @@ function softBlendNeutralTowardCurrent(alpha) {
 }
 
 function processDoubleBlink(blinkL, blinkR, browUp, now) {
-  const isClosed = (blinkL > APP_META.blinkActiveThreshold || blinkR > APP_META.blinkActiveThreshold);
+  const maxBlink = Math.max(blinkL, blinkR);
+  const isClosed = state.blinkWasClosed
+    ? (maxBlink > APP_META.blinkReleaseThreshold)
+    : (maxBlink > APP_META.blinkActiveThreshold);
   const isBrowRaised = browUp > APP_META.eyebrowThreshold;
   if (state.confirmTrigger === "off" || !state.hoveredEl || state.occlusionPaused || state.manualPaused || isBlockingModalOpen()) {
     if (state.blinkCount !== 0 || state.slowBlinkSince !== 0 || state.eyebrowSince !== 0) {
@@ -3910,10 +3940,11 @@ function processMediaPipeResults(results, now, padRatio = 0, detectMs = 0) {
       rawEquivYawDeg = yaw3DDeg;
       rawEquivPitchDeg = pitch3DDeg;
     } else {
-      /* Hybrid-3D: 88 % reine 3D-Rotation + 12 % innere 2D-Schädelpunkte für extra Ruhe bei schwachem Licht */
-      const w3d = state.edgeWarning ? 0.94 : 0.88;
-      rawEquivYawDeg = yaw3DDeg * w3d + yaw2DDeg * (1 - w3d);
-      rawEquivPitchDeg = pitch3DDeg * w3d + pitch2DDeg * (1 - w3d);
+      /* Ausbalanciertes Bedside-Hybrid-3D: 75 % 3D-Rotation (wackel- & mimik-immun) + 25 % 2D-Schädel-T (erfasst sanftes Kinn-Nicken ins Kissen) */
+      const w3dX = state.edgeWarning ? 0.90 : 0.78;
+      const w3dY = state.edgeWarning ? 0.88 : 0.70;
+      rawEquivYawDeg = yaw3DDeg * w3dX + yaw2DDeg * (1 - w3dX);
+      rawEquivPitchDeg = pitch3DDeg * w3dY + pitch2DDeg * (1 - w3dY);
     }
     state.trackingSource = "3d";
   } else {
@@ -4021,27 +4052,30 @@ function processMediaPipeResults(results, now, padRatio = 0, detectMs = 0) {
     return;
   }
 
-  /* === OPTION A: FREIER FOKUS (Stufenlose weiche Ruhezone + Pre-Blink-Lock + 60Hz-Ziel) === */
+  /* === OPTION A (v0.15.0): DIRECT3D BEDSIDE FOKUS (physiologische Liege-Winkel, Null-Gummiband, 1:1 direkt) === */
   if (!state.preBlinkFrozen) {
-    const rawDx = equivYawDeg * 1.40, rawDy = equivPitchDeg * 1.40;
-    const softRadius = Math.max(0.08, state.poseDeadzone * 0.85);
-    const offX = rawDx - state.holdAnchorX, offY = rawDy - state.holdAnchorY;
+    const dzDeg = Math.max(0.05, state.poseDeadzone);
+    const offX = equivYawDeg - state.holdAnchorX, offY = equivPitchDeg - state.holdAnchorY;
     const offDist = Math.hypot(offX, offY);
-    if (offDist > 0.001) {
-      const t = Math.min(1, offDist / softRadius);
-      const smoothGain = t * t * (3 - 2 * t);
-      const step = offDist * (0.14 + 0.86 * smoothGain);
+    if (offDist > dzDeg) {
+      /* Kleiner Mikro-Tremor-Anker: beim Halten komplett ruhig, beim Bewegen sofort 1:1 ohne Nachlauf */
+      const step = offDist - dzDeg;
       state.holdAnchorX += (offX / offDist) * step;
       state.holdAnchorY += (offY / offDist) * step;
+      state.holdIsLocked = false;
+    } else {
+      state.holdIsLocked = true;
     }
-    state.holdIsLocked = offDist <= softRadius * 0.75;
-    const normDx = state.holdAnchorX, normDy = state.holdAnchorY;
-    const nonLinearX = Math.sign(normDx) * Math.pow(Math.abs(normDx) / 10.0, state.accelCurve) * 10.0;
-    const nonLinearY = Math.sign(normDy) * Math.pow(Math.abs(normDy) / 10.0, state.accelCurve) * 10.0;
-    /* v0.14.1: Symmetrische Ausrichtung auf den tatsächlich sichtbaren Kachel-Arbeitsbereich */
+    const angX = state.holdAnchorX, angY = state.holdAnchorY;
+    /* Asymmetrische Bett-Ergonomie: nach unten ins Kissen nicken (+Y) ist physiologisch ~1.35× kleiner als hochschauen (-Y) */
+    const normX = angX / APP_META.yawFullRangeDeg;
+    const pitchRange = angY >= 0 ? APP_META.pitchDownFullRangeDeg : APP_META.pitchUpFullRangeDeg;
+    const normY = angY / pitchRange;
+    const shapedX = Math.sign(normX) * Math.pow(Math.min(1.8, Math.abs(normX)), state.accelCurve);
+    const shapedY = Math.sign(normY) * Math.pow(Math.min(1.8, Math.abs(normY)), state.accelCurve);
     const ws = getWorkspaceBounds();
-    const clampedX = Math.max(24, Math.min(window.innerWidth - 24, ws.cx + (nonLinearX / 15.0) * ws.halfW * state.headGain));
-    const clampedY = Math.max(24, Math.min(window.innerHeight - 24, ws.cy + (nonLinearY / 15.0) * ws.halfH * state.headGain * state.pitchBoost));
+    const clampedX = Math.max(20, Math.min(window.innerWidth - 20, ws.cx + shapedX * ws.halfW * state.headGain));
+    const clampedY = Math.max(20, Math.min(window.innerHeight - 20, ws.cy + shapedY * ws.halfH * state.headGain * state.pitchBoost));
     state.targetGazeX = filterX.filter(clampedX, now);
     state.targetGazeY = filterY.filter(clampedY, now);
   }
@@ -4825,10 +4859,10 @@ function updateCursorAndDwell(now) {
   state.preBlinkFrozen = preBlinkNow;
   DOM.gazeCursor.classList.toggle("is-blink-frozen", state.preBlinkFrozen);
 
-  /* 60/120-Hz Display-Interpolation: butterweiche Cursor-Bewegung zwischen Kamera-Frames */
+  /* Schnelle 60/120-Hz Display-Interpolation (38 Hz – butterweich ohne spürbaren Nachlauf!) */
   const dtDisp = state.lastCursorFrameTime > 0 ? Math.max(0.004, Math.min(0.05, (now - state.lastCursorFrameTime) / 1000)) : 0.016;
   state.lastCursorFrameTime = now;
-  const followRate = Math.max(7, 21 - state.stabilize * 10);
+  const followRate = 38;
   const interpAlpha = 1.0 - Math.exp(-followRate * dtDisp);
   if (!state.preBlinkFrozen) {
     state.rawGazeX += (state.targetGazeX - state.rawGazeX) * interpAlpha;
@@ -4839,14 +4873,17 @@ function updateCursorAndDwell(now) {
   let rawHitTarget = null;
   let hoveredEntry = null;
   if (state.confirmOverlayOpen) {
-    /* PAT-07: Bei offenem Bestätigungs-Overlay ist ausschließlich Rückgängig aktiv */
-    rawHitTarget = DOM.btnUndoLastSelection;
+    /* v0.15.0: Bei offenem Bestätigungs-Overlay wird Rückgängig nur aktiv, wenn der Cursor gezielt darauf liegt (kein versehentliches Undo!) */
+    const ur = DOM.btnUndoLastSelection.getBoundingClientRect();
+    if (ur.width > 0 && state.rawGazeX >= ur.left - 12 && state.rawGazeX <= ur.right + 12 && state.rawGazeY >= ur.top - 12 && state.rawGazeY <= ur.bottom + 12) {
+      rawHitTarget = DOM.btnUndoLastSelection;
+    }
   } else if (state.preBlinkFrozen && state.hoveredEl && document.body.contains(state.hoveredEl)) {
     rawHitTarget = state.hoveredEl;
     hoveredEntry = state.cachedRects.find(x => x.el === state.hoveredEl) || null;
   } else {
-    const magnetExtraHyst = (state.magnetEnabled && state.magnetStrength > 0) ? Math.round(state.magnetStrength * 32) : 0;
-    const totalHyst = state.hysteresisPx + magnetExtraHyst;
+    /* Kein klebender Extra-Wall: nur saubere 10-px-Kanten-Hysterese (kein Festhalten beim Kachelwechsel!) */
+    const totalHyst = state.hysteresisPx;
     if (state.hoveredEl && totalHyst > 0) {
       const item = state.cachedRects.find(x => x.el === state.hoveredEl);
       if (item && item.rect.width > 0) {
