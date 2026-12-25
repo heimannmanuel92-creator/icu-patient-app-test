@@ -1,5 +1,5 @@
 /* ICU-Speak Pro – Offline-First Service Worker (Zero User-Data Storage, Asset-Cache only) */
-const CACHE_NAME = "icu-speak-pro-v0.13.2-pwa-1";
+const CACHE_NAME = "icu-speak-pro-v0.14.0-pwa-1";
 const APP_SHELL = [
   "./",
   "./index.html",

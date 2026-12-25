@@ -2,16 +2,16 @@
 <html lang="de">
 <head>
 <!--
-ICU-Speak Pro – v0.13.2 (Basis: v0.13.1)
-Stand: 2026-12-24
+ICU-Speak Pro – v0.14.0 (Basis: v0.13.2)
+Stand: 2026-12-25
 Modus: Patienten-Kommunikation (Offline-First / Intermittierender Zimmer-Einsatz)
 Anwendungsplanung: Temporärer/intermittierender Einsatz am Krankenbett (Pflege, Ärzte, Angehörige); kein dauerhaftes Unattended-Monitoring, keine externe Alarmierung, striktes Zero-Storage (100 % RAM-only – keine Datenspeicherung auf dem Gerät).
 Klinische Einsatzvoraussetzung: Der Patient muss kognitiv ausreichend wach und aufnahmefähig sein, um das Bedienprinzip zu verstehen und nachzuvollziehen, was von ihm erwartet wird (bei Unsicherheit erst 10s-Einweisung oder 2-Kachel-Triage JA/NEIN testen).
-Letzte Änderung (v0.12.0 – Prototyp-Härtung: Zero-Storage, Cross-Device iOS/Tablet, Offline-PWA & 6 Sprachen):
-- Strict Zero-Storage (100 % RAM-only): localStorage vollständig entfernt; weder Sprache noch Einstellungen noch Patienteneingaben werden dauerhaft gespeichert.
-- Cross-Device & iOS/iPadOS Safari Härtung: Automatischer stiller TTS-Audio-Unlock beim ersten Tippen, intelligente Stimmenauswahl (getVoices), webkit-playsinline, Safe-Area-Insets (Notch/Home-Bar) sowie scrollfreies Smartphone-Querformat- und Tablet-Layout.
-- Prototyp- & Offline-PWA-Unterstützung: Service-Worker-Registrierung (HTTPS/GitHub Pages) mit Offline-Cache für App & MediaPipe-Modell, Live-Anzeige von Offline-Cache & FPS in der Pflege-Schublade, `?debug=1`-Startoption und direkter Hinweis zur kognitiven Einsatzvoraussetzung.
-- Alle 6 Sprachen (DE Standard, TR, RU, AR inkl. RTL, PL, UK) und alle geschützten v0.11.1-Kernfunktionen bleiben unverändert erhalten.
+Letzte Änderung (v0.14.0 – 3D-Kopfrotation, Rand-/Licht-Härtung, Kachel-Magnetismus & Live-Tracking-Diagnose):
+- Echte 3D-Kopfrotation (MediaPipe facialTransformationMatrixes) mit relativer 3×3-Rotationsmatrix (automatisch roll- & neigungskompensiert, immun gegen Hand-Holding-Wackeln) + nahtlosem 2D-Fallback und Anti-Sprung-Filter.
+- Robuste Gesichtserkennung am Bildrand, bei Haaren & schwierigem Licht: gesenkte Erkennungsschwellen (0.30), adaptiver Licht-/Kontrast-Boost mit 11-%-Randpolsterung (Edge-Padding) für teilabgeschnittene Köpfe, Live-Qualitäts-Score und Rand-Hinweis.
+- Kachel-Magnetismus (Target Gravity + Sticky-Exit-Hysterese) & Pre-Blink-Lock (200-ms-Rückblick friert Cursor beim Blinzeln ein und verhindert Abrutschen).
+- Live-Tracking-Diagnose (Cursor-Spur-Overlay, Live-Oszilloskop für 3D-Yaw/Pitch/Blinzeln, Ruhe-Jitter/Latenz/Überschwinger) + 60-s-Zeitreihen-Recorder & anonymer JSON-Export (100 % RAM-only).
 -->
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -19,7 +19,7 @@ Letzte Änderung (v0.12.0 – Prototyp-Härtung: Zero-Storage, Cross-Device iOS/
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="theme-color" content="#0B0F17" />
 <link rel="manifest" href="./manifest.webmanifest" />
-<title>ICU-Speak Pro v0.13.2 (Prototyp) – Offline-First Patienten-Kommunikation</title>
+<title>ICU-Speak Pro v0.14.0 (Prototyp) – Offline-First Patienten-Kommunikation</title>
 <style>
 :root {
   --bg-primary: #0B0F17;
@@ -430,6 +430,14 @@ main {
 }
 .occlusion-badge.visible { display: flex; }
 
+.edge-light-badge {
+  display: none; padding: 7px 12px; border-radius: var(--radius-md); margin-bottom: 10px;
+  background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #BAE6FD; font-size: 0.8rem; font-weight: 600; align-items: center; justify-content: space-between; gap: 8px;
+}
+.edge-light-badge.visible { display: flex; }
+.edge-light-badge.is-warn { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.55); color: #FDE68A; }
+
 .triage-bar {
   display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
   background: rgba(239, 68, 68, 0.10); border: 1px solid rgba(239, 68, 68, 0.45);
@@ -618,6 +626,9 @@ body.night-soft-mode .comm-tile.back-tile {
   box-shadow: 0 0 0 4px var(--accent-gaze-glow);
   transform: scale(1.02);
 }
+.comm-tile.gaze-hover.magnet-locked {
+  box-shadow: 0 0 0 4px var(--accent-gaze-glow), inset 0 0 0 2px rgba(34, 197, 94, 0.55);
+}
 body.night-soft-mode .comm-tile.gaze-hover { background: #2B1F16 !important; }
 .comm-tile.occlusion-paused { border-style: dashed !important; opacity: 0.88; }
 .comm-tile.gaze-triggered { border-color: var(--accent-ok) !important; background: rgba(34, 197, 94, 0.25) !important; }
@@ -764,8 +775,46 @@ footer.app-footer {
 }
 #gazeCursor.cursor-hidden { opacity: 0 !important; visibility: hidden !important; }
 #gazeCursor.is-hold-locked { border-color: var(--accent-ok); background: rgba(34, 197, 94, 0.16); }
+#gazeCursor.is-magnet-locked { border-color: var(--accent-ok); background: rgba(34, 197, 94, 0.22); box-shadow: 0 0 14px rgba(34, 197, 94, 0.45); }
+#gazeCursor.is-blink-frozen { border-color: var(--accent-gaze); background: rgba(250, 204, 21, 0.28); box-shadow: 0 0 16px var(--accent-gaze-glow); }
 #gazeCursor.is-touchpad-mode { border-color: var(--accent-info); background: rgba(56, 189, 248, 0.16); }
 #gazeCursor.is-touchpad-mode.is-hold-locked { border-color: var(--accent-ok); background: rgba(34, 197, 94, 0.18); }
+
+/* === v0.14.0: LIVE-TRACKING-DIAGNOSE & ZEITREIHEN-RECORDER (NUR DEBUG-MODUS) === */
+#diagTrailCanvas {
+  position: fixed; inset: 0; width: 100vw; height: 100vh;
+  pointer-events: none; z-index: 9990; display: none;
+}
+#diagTrailCanvas.visible { display: block; }
+body.patient-clean-mode #diagTrailCanvas { display: none !important; }
+.diag-box {
+  margin-top: 10px; padding: 10px; border-radius: var(--radius-md);
+  background: rgba(11, 15, 23, 0.82); border: 1px solid rgba(56, 189, 248, 0.35);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.diag-box-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  font-size: 0.78rem; font-weight: 700; color: var(--accent-info);
+}
+.diag-rec-pill {
+  font-family: var(--font-mono); font-size: 0.7rem; padding: 2px 8px; border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14); color: var(--text-secondary); border: 1px solid var(--border-subtle);
+}
+.diag-rec-pill.is-recording {
+  background: rgba(239, 68, 68, 0.22); color: #FCA5A5; border-color: rgba(239, 68, 68, 0.65);
+}
+#diagOscCanvas {
+  width: 100%; height: 84px; display: block; border-radius: 8px;
+  background: #05080D; border: 1px solid var(--border-subtle);
+}
+.diag-legend {
+  display: flex; flex-wrap: wrap; gap: 10px; font-size: 0.68rem; color: var(--text-secondary); font-family: var(--font-mono);
+}
+.diag-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.diag-legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.diag-btn-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.diag-btn-row button { min-height: 42px; font-size: 0.76rem; padding: 6px 8px; font-weight: 700; }
+button.rec-active { border-color: var(--accent-danger); background: rgba(239, 68, 68, 0.24); color: #FECACA; }
 #gazeCursor::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-gaze); }
 #gazeProgressRing { position: absolute; inset: -5px; width: 46px; height: 46px; transform: rotate(-90deg); }
 #gazeProgressCircle { fill: none; stroke: var(--accent-ok); stroke-width: 4; stroke-dasharray: 138; stroke-dashoffset: 138; stroke-linecap: round; }
@@ -995,6 +1044,7 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
   </div>
 </div>
 
+<canvas id="diagTrailCanvas" aria-hidden="true"></canvas>
 <div id="gazeCursor" aria-hidden="true">
   <svg id="gazeProgressRing" viewBox="0 0 48 48">
     <circle id="gazeProgressCircle" cx="24" cy="24" r="22"></circle>
@@ -1055,7 +1105,7 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
 
 <header>
   <div class="brand">
-    <span class="brand-badge dev-only-control">v0.13.2</span>
+    <span class="brand-badge dev-only-control">v0.14.0</span>
     <h1>ICU-Speak Pro – Patienten-Kommunikation</h1>
   </div>
   <div class="controls-group">
@@ -1120,6 +1170,10 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
 
       <div class="occlusion-badge" id="occlusionBadge" aria-live="polite">
         <span>⏸ Kamera kurz verdeckt – letzte Markierung sicher gehalten</span>
+      </div>
+
+      <div class="edge-light-badge" id="edgeLightBadge" aria-live="polite">
+        <span id="edgeLightBadgeText">⚠ Kopf nahe Bildrand – leicht mittiger halten</span>
       </div>
 
       <div class="triage-bar" id="triageBar">
@@ -1241,15 +1295,54 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
       </div>
       <div class="canvas-toolbar">
         <button type="button" id="btnToggleMesh">478-Mesh Overlay: AUS</button>
-        <button type="button" id="btnPoseMixMode" class="active-toggle">Tracking: 4-Pkt 2D (Weich)</button>
+        <button type="button" id="btnPoseMixMode" class="active-toggle">Tracking: 3D-Rot + 2D</button>
+        <button type="button" id="btnLightEdgeBoost" class="active-toggle">Licht/Rand-Boost: AUTO</button>
+        <button type="button" id="btnMagnetToggle" class="active-toggle">Kachel-Magnet: AN</button>
+        <button type="button" id="btnPreBlinkToggle" class="active-toggle">Blinzel-Freeze: AN</button>
+        <button type="button" id="btnRollCompToggle" class="active-toggle">Roll-Ausgleich: AN</button>
         <button type="button" id="btnHighpassToggle" class="active-toggle">Hochpass (Schritt): AN</button>
         <button type="button" id="btnAutoDriftToggle" class="active-toggle">Auto-Drift (Schritt): AN</button>
-        <button type="button" id="btnRollCompToggle" class="active-toggle">Roll-Ausgleich: AN</button>
-        <button type="button" id="btnCenterHeadSecondary" class="warn-toggle">Nullpunkt jetzt setzen</button>
+        <button type="button" id="btnCenterHeadSecondary" class="warn-toggle" style="grid-column: span 2;">Nullpunkt jetzt setzen</button>
       </div>
       <div style="margin-top:6px; display:grid; grid-template-columns:1fr 1fr; gap:6px;">
         <button type="button" id="btnExportEval" class="info-toggle" style="min-height:44px; font-size:0.78rem;">Evaluations-Export (JSON)</button>
         <button type="button" id="btnOpenIconGallery" class="warn-toggle" style="min-height:44px; font-size:0.78rem;">🔍 Icon-Prüfgalerie</button>
+      </div>
+      <div class="diag-box" id="liveDiagBox">
+        <div class="diag-box-header">
+          <span>📈 Live-Tracking-Diagnose &amp; Zeitreihen</span>
+          <span class="diag-rec-pill" id="diagRecStatus">RAM-only • 0 Samples</span>
+        </div>
+        <canvas id="diagOscCanvas" width="400" height="84" aria-label="Live-Oszilloskop für Kopfrotation und Blinzeln"></canvas>
+        <div class="diag-legend">
+          <span><i style="background:#38BDF8"></i>3D-Yaw</span>
+          <span><i style="background:#FACC15"></i>3D-Pitch</span>
+          <span><i style="background:#F472B6"></i>Blinzeln</span>
+          <span><i style="background:#22C55E"></i>Qualität</span>
+        </div>
+        <div class="telemetry-grid">
+          <div class="tele-item">
+            <span class="k">Quelle, Qualität &amp; Licht</span>
+            <span class="v state-ok" id="diagQualityVal">Bereit • –</span>
+          </div>
+          <div class="tele-item">
+            <span class="k">Ruhe-Jitter (RMS) &amp; Drift</span>
+            <span class="v" id="diagJitterVal">0.0 px • 0.0°/s</span>
+          </div>
+          <div class="tele-item">
+            <span class="k">Inferenz-Latenz &amp; Boost</span>
+            <span class="v" id="diagLatencyVal">– ms • Boost AUS</span>
+          </div>
+          <div class="tele-item">
+            <span class="k">Überschw. / Freeze-Saves</span>
+            <span class="v" id="diagStabilityVal">0 • 0 gerettet</span>
+          </div>
+        </div>
+        <div class="diag-btn-row">
+          <button type="button" id="btnDiagTrailToggle">Cursor-Spur: AUS</button>
+          <button type="button" id="btnRecToggle" class="warn-toggle">● Aufnahme (60 s)</button>
+          <button type="button" id="btnExportSeries" class="info-toggle" style="grid-column: span 2;">⬇ Zeitreihen-Export (JSON, RAM-only)</button>
+        </div>
       </div>
       <div class="telemetry-grid" style="margin-top:9px;">
         <div class="tele-item">
@@ -1300,6 +1393,10 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
           <input type="range" id="sliderStillReleaseMs" min="600" max="2400" step="100" value="1200" />
         </div>
         <div class="slider-row">
+          <div class="slider-row-top"><span>Kachel-Magnetismus (Einrast-Stärke)</span><strong id="valMagnetStrength">55 %</strong></div>
+          <input type="range" id="sliderMagnetStrength" min="0" max="85" step="5" value="55" />
+        </div>
+        <div class="slider-row">
           <div class="slider-row-top"><span>Kachel-Hysterese (Option A)</span><strong id="valHysteresisPx">8 px</strong></div>
           <input type="range" id="sliderHysteresisPx" min="0" max="40" step="2" value="8" />
         </div>
@@ -1342,14 +1439,14 @@ body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
       </div>
       <div style="margin-top:8px;">
         <div style="font-size:0.74rem; color:var(--text-secondary); margin-bottom:4px;">System- &amp; MediaPipe-Protokoll (letzte 40 Einträge):</div>
-        <div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.13.2 bereit (Smartphone-CPU-Stabilität, 60Hz-Smooth-Cursor, Touchpad-Gleiter, Auto-Scanning, Duotone-Icons, Pflege/Arzt/Angehörige &amp; 6 Sprachen – 100 % RAM-only).</div>
+        <div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.14.0 bereit (3D-Kopfrotation, Rand-/Licht-Boost, Kachel-Magnetismus, Pre-Blink-Lock, Live-Diagnose &amp; Zeitreihen-Export – 100 % RAM-only).</div>
       </div>
     </section>
   </aside>
 </main>
 
 <footer class="app-footer">
-  <span>ICU-Speak Pro • Version <strong>v0.13.2</strong> (Prototyp) • Stand: 2026-12-24</span>
+  <span>ICU-Speak Pro • Version <strong>v0.14.0</strong> (Prototyp) • Stand: 2026-12-25</span>
   <span>Zero-Storage (100 % RAM-only) • Offline-First PWA • 6 Sprachen (DE, TR, RU, AR, PL, UK)</span>
 </footer>
 
@@ -1361,14 +1458,27 @@ const forceDebugMode = urlParams.get("debug") === "1";
 
 const APP_META = {
   name: "ICU-Speak Pro",
-  version: "0.13.2",
+  version: "0.14.0",
   stage: "Prototype",
-  date: "2026-12-24",
+  date: "2026-12-25",
   defaultLang: "de",
   zeroStorage: true,
   usageMode: "intermittent",
   defaultDryRun: false,
   defaultPatientCleanMode: isMobileDevice && !forceDebugMode,
+  defaultTrackingMode: "hybrid3D",
+  defaultLightBoostMode: "auto",
+  defaultMagnetEnabled: true,
+  defaultMagnetStrength: 0.55,
+  defaultPreBlinkLockEnabled: true,
+  preBlinkLookbackMs: 185,
+  preBlinkTriggerThreshold: 0.22,
+  faceMinConfidence: 0.30,
+  edgeMarginNorm: 0.11,
+  lowLightLumaThreshold: 88,
+  outlierJumpDeg: 18.0,
+  maxSeriesSamples: 2400,
+  maxSeriesDurationMs: 60000,
   defaultHeadGain: 1.00,
   defaultAccelCurve: 1.15,
   defaultPitchBoost: 1.35,
@@ -1941,6 +2051,23 @@ const DOM = {
   btnConfirmReset: document.getElementById("btnConfirmReset"),
   gazeCursor: document.getElementById("gazeCursor"),
   gazeProgressCircle: document.getElementById("gazeProgressCircle"),
+  diagTrailCanvas: document.getElementById("diagTrailCanvas"),
+  diagOscCanvas: document.getElementById("diagOscCanvas"),
+  diagRecStatus: document.getElementById("diagRecStatus"),
+  diagQualityVal: document.getElementById("diagQualityVal"),
+  diagJitterVal: document.getElementById("diagJitterVal"),
+  diagLatencyVal: document.getElementById("diagLatencyVal"),
+  diagStabilityVal: document.getElementById("diagStabilityVal"),
+  btnDiagTrailToggle: document.getElementById("btnDiagTrailToggle"),
+  btnRecToggle: document.getElementById("btnRecToggle"),
+  btnExportSeries: document.getElementById("btnExportSeries"),
+  btnLightEdgeBoost: document.getElementById("btnLightEdgeBoost"),
+  btnMagnetToggle: document.getElementById("btnMagnetToggle"),
+  btnPreBlinkToggle: document.getElementById("btnPreBlinkToggle"),
+  sliderMagnetStrength: document.getElementById("sliderMagnetStrength"),
+  valMagnetStrength: document.getElementById("valMagnetStrength"),
+  edgeLightBadge: document.getElementById("edgeLightBadge"),
+  edgeLightBadgeText: document.getElementById("edgeLightBadgeText"),
   eventLog: document.getElementById("eventLog"),
   fpsCounter: document.getElementById("fpsCounter"),
   commSectionTitle: document.getElementById("commSectionTitle"),
@@ -2022,6 +2149,14 @@ const DOM = {
 };
 
 const ctx = DOM.canvas.getContext("2d", { alpha: false });
+const diagOscCtx = DOM.diagOscCanvas ? DOM.diagOscCanvas.getContext("2d") : null;
+const diagTrailCtx = DOM.diagTrailCanvas ? DOM.diagTrailCanvas.getContext("2d") : null;
+const preprocCanvas = document.createElement("canvas");
+preprocCanvas.width = 320; preprocCanvas.height = 240;
+const preprocCtx = preprocCanvas.getContext("2d", { alpha: false });
+const lumaCanvas = document.createElement("canvas");
+lumaCanvas.width = 32; lumaCanvas.height = 24;
+const lumaCtx = lumaCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
 
 const state = {
   lang: APP_META.defaultLang,
@@ -2054,7 +2189,13 @@ const state = {
   faceLandmarker: null, mpReady: false, mpDelegate: isMobileDevice ? "CPU" : "GPU", mpSwitching: false,
   lastVideoTime: -1, slowFramesStreak: 0, gpuEmptyStreak: 0, autoSwitchedToCpu: false,
   showFullMesh: !isMobileDevice,
-  poseMode: "mean2D",
+  poseMode: APP_META.defaultTrackingMode,
+  lightBoostMode: APP_META.defaultLightBoostMode,
+  magnetEnabled: APP_META.defaultMagnetEnabled,
+  magnetStrength: APP_META.defaultMagnetStrength,
+  preBlinkLockEnabled: APP_META.defaultPreBlinkLockEnabled,
+  preBlinkFrozen: false,
+  preBlinkBuffer: [],
   autoDriftComp: true,
   highpassEnabled: APP_META.defaultHighpassEnabled,
   highpassTauSec: APP_META.defaultHighpassTauSec,
@@ -2063,6 +2204,7 @@ const state = {
   highpassHoldReason: "",
   lastHighpassTime: 0,
   zoomLevel: 1.0, viewCrop: { x: 0, y: 0, w: 1, h: 1 },
+  rawGazeX: window.innerWidth / 2, rawGazeY: window.innerHeight / 2,
   gazeX: window.innerWidth / 2, gazeY: window.innerHeight / 2,
   targetGazeX: window.innerWidth / 2, targetGazeY: window.innerHeight / 2,
   lastCursorFrameTime: 0, lastTouchpadTime: 0,
@@ -2070,6 +2212,15 @@ const state = {
   lastRenderedGazeX: -1, lastRenderedGazeY: -1,
   cachedRects: [], cachedCommRects: [], rectsDirty: true,
   hasNeutralPose: false,
+  hasNeutralRot3D: false,
+  neutralRot3D: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+  currentRot3D: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+  hasValidRot3D: false,
+  lastYaw3D: 0, lastPitch3D: 0, lastRoll3D: 0,
+  lastYaw2D: 0, lastPitch2D: 0,
+  lastPadRatio: 0, lumaFrameTick: 0, meanLuma: 128, lumaStd: 48,
+  lightBoostActive: false, edgeWarning: false, faceQualityScore: 0,
+  trackingSource: "idle",
   neutralSpan: 0.08,
   neutralPts: { nX: 0.5, nY: 0.5, bX: 0.5, bY: 0.5, lX: 0.5, lY: 0.5, rX: 0.5, rY: 0.5 },
   currentPts: { nX: 0.5, nY: 0.5, bX: 0.5, bY: 0.5, lX: 0.5, lY: 0.5, rX: 0.5, rY: 0.5, span: 0.08, rollDeg: 0 },
@@ -2095,10 +2246,33 @@ const state = {
   ],
   hasKeyLandmarks: false,
   lastTelemetryUpdate: 0, lastTeleEulerText: "", lastTeleDeltaText: "", lastTeleBlinkText: "",
-  logEntries: ["[System] ICU-Speak Pro v0.13.2 bereit (Smartphone-CPU-Stabilität, 60Hz-Smooth-Cursor, Touchpad-Gleiter, Auto-Scanning, Duotone-Icons, Pflege/Arzt/Angehörige & 6 Sprachen – 100 % RAM-only)."],
+  logEntries: ["[System] ICU-Speak Pro v0.14.0 bereit (3D-Kopfrotation, Rand-/Licht-Boost, Kachel-Magnetismus, Pre-Blink-Lock, Live-Diagnose & Zeitreihen-Export – 100 % RAM-only)."],
   activeMenu: "main", hitCounter: 0, hoveredEl: null, hoverStart: null, focusEnterTime: 0,
   headGain: APP_META.defaultHeadGain, accelCurve: APP_META.defaultAccelCurve,
   pitchBoost: APP_META.defaultPitchBoost, stabilize: APP_META.defaultStabilize, poseDeadzone: APP_META.defaultHoldDeadzone,
+  diag: {
+    trailEnabled: false,
+    oscBuffer: [],
+    trailBuffer: [],
+    jitterWindow: [],
+    driftWindow: [],
+    detMsWindow: [],
+    lastDetectMs: 0,
+    rmsJitterPx: 0,
+    driftDegPerSec: 0,
+    overshoots: 0,
+    blinkSlipsPrevented: 0,
+    lastOscDrawTime: 0,
+    lastDiagUiTime: 0,
+    lastEdgeBadgeText: ""
+  },
+  recorder: {
+    active: false,
+    startTime: 0,
+    startIso: "",
+    samples: [],
+    events: []
+  },
   evalMetrics: {
     sessionStartIso: new Date().toISOString(),
     hitDurationsMs: [],
@@ -2655,18 +2829,21 @@ function syncCursorVisibility() {
   }
   const hpTag = state.highpassEnabled ? `Hochpass ${state.highpassTauSec.toFixed(1)}s` : "Hochpass AUS";
   const rollTag = state.rollCompEnabled ? "Roll-Komp AN" : "Roll-Komp AUS";
+  const trackTagMap = { hybrid3D: "3D-Rot+2D", pure3D: "3D-Rot", mean2D: "4-Pkt-2D", strict2D: "4-Pkt-2D Streng" };
+  const trackTag = trackTagMap[state.poseMode] || "3D-Rot+2D";
+  const magTag = state.magnetEnabled ? ` • Magnet ${Math.round(state.magnetStrength * 100)}%` : "";
   if (state.controlMode === "scan") {
     DOM.teleControlMode.textContent = `Auto-Scanning • ${(state.scanIntervalMs / 1000).toFixed(1)}s`;
     DOM.engineStatusSummary.textContent = `Option D (Auto-Scanning • 1-Signal: Tippen / Taster / ${TRIGGER_LABELS[state.confirmTrigger]}) • Ohne Kamera nutzbar`;
   } else if (state.controlMode === "touchpad") {
-    DOM.teleControlMode.textContent = `Touchpad-Gleiter • 60Hz-Smooth`;
-    DOM.engineStatusSummary.textContent = `Option B (Touchpad-Gleiter • Parkt beim Entspannen • ${rollTag}) • 4-Pkt-2D`;
+    DOM.teleControlMode.textContent = `Touchpad-Gleiter • ${trackTag}`;
+    DOM.engineStatusSummary.textContent = `Option B (Touchpad-Gleiter • Parkt beim Entspannen${magTag} • ${rollTag}) • ${trackTag}`;
   } else if (state.controlMode === "free") {
-    DOM.teleControlMode.textContent = `Freier Fokus • Fester Nullpunkt`;
-    DOM.engineStatusSummary.textContent = `Option A (Freier Fokus • 60Hz-Smooth • Fester Nullpunkt • ${rollTag} • Empf. ${state.headGain.toFixed(2)}×)`;
+    DOM.teleControlMode.textContent = `Freier Fokus • ${trackTag}`;
+    DOM.engineStatusSummary.textContent = `Option A (Freier Fokus • ${trackTag}${magTag} • ${rollTag} • Empf. ${state.headGain.toFixed(2)}×)`;
   } else {
     DOM.teleControlMode.textContent = `Schritt-Modus • ${hpTag}`;
-    DOM.engineStatusSummary.textContent = `Option C (Steuerkreuz • Ausl. ${state.stepThresholdDeg.toFixed(1)}° / ${hpTag} / ${rollTag}) • 4-Pkt-2D`;
+    DOM.engineStatusSummary.textContent = `Option C (Steuerkreuz • Ausl. ${state.stepThresholdDeg.toFixed(1)}° / ${hpTag} / ${rollTag}) • ${trackTag}`;
   }
 }
 
@@ -2946,16 +3123,21 @@ async function initMediaPipeFaceLandmarker(forcedDelegate = null) {
       try {
         state.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
           baseOptions: { modelAssetPath: bundle.modelPath, delegate: delegateUsed },
-          outputFaceBlendshapes: true, outputFacialTransformationMatrixes: false,
+          outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true,
           runningMode: "VIDEO", numFaces: 1,
-          minFaceDetectionConfidence: 0.45, minFacePresenceConfidence: 0.45, minTrackingConfidence: 0.45
+          minFaceDetectionConfidence: APP_META.faceMinConfidence,
+          minFacePresenceConfidence: APP_META.faceMinConfidence,
+          minTrackingConfidence: APP_META.faceMinConfidence
         });
       } catch {
         delegateUsed = delegateUsed === "GPU" ? "CPU" : "GPU";
         state.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
           baseOptions: { modelAssetPath: bundle.modelPath, delegate: delegateUsed },
-          outputFaceBlendshapes: true, outputFacialTransformationMatrixes: false,
-          runningMode: "VIDEO", numFaces: 1
+          outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true,
+          runningMode: "VIDEO", numFaces: 1,
+          minFaceDetectionConfidence: APP_META.faceMinConfidence,
+          minFacePresenceConfidence: APP_META.faceMinConfidence,
+          minTrackingConfidence: APP_META.faceMinConfidence
         });
       }
       state.mpReady = true; state.mpDelegate = delegateUsed; state.slowFramesStreak = 0;
@@ -3053,13 +3235,16 @@ async function startCamera(preferredDeviceId = null) {
     state.stream = await acquireStreamWithFallback(targetId);
     DOM.video.srcObject = state.stream;
     await DOM.video.play();
-    state.running = true; state.hasNeutralPose = false; state.lastVideoTime = -1;
+    state.running = true; state.hasNeutralPose = false; state.hasNeutralRot3D = false; state.hasValidRot3D = false; state.lastVideoTime = -1;
     state.slowFramesStreak = 0; state.gpuEmptyStreak = 0; state.occlusionPaused = false; state.stillSince = 0;
     state.highpassOffsetX = 0; state.highpassOffsetY = 0; state.lastHighpassTime = 0; state.highpassHoldReason = "";
-    state.gazeX = window.innerWidth / 2; state.gazeY = window.innerHeight / 2;
+    state.rawGazeX = window.innerWidth / 2; state.rawGazeY = window.innerHeight / 2;
+    state.gazeX = state.rawGazeX; state.gazeY = state.rawGazeY;
     state.targetGazeX = state.gazeX; state.targetGazeY = state.gazeY;
+    state.preBlinkBuffer = []; state.preBlinkFrozen = false;
     state.lastCursorFrameTime = performance.now(); state.lastTouchpadTime = performance.now();
     DOM.occlusionBadge.classList.remove("visible");
+    if (DOM.edgeLightBadge) DOM.edgeLightBadge.classList.remove("visible");
     hidePatientCameraAlert();
     core2DStabilizer.reset(); filterX.reset(); filterY.reset();
     DOM.camDot.className = "dot live";
@@ -3068,7 +3253,7 @@ async function startCamera(preferredDeviceId = null) {
     DOM.videoOverlayHint.style.display = "none";
     requestScreenWakeLock();
     syncCompactAndDrawerUI();
-    logEvent(`Kamera aktiv (${state.mpDelegate}). Reines 4-Punkte-2D-Tracking + Relativ-Hochpass gestartet.`);
+    logEvent(`Kamera aktiv (${state.mpDelegate}). 3D-Kopfrotation + Rand-/Licht-Boost + Kachel-Magnetismus gestartet.`);
     const myToken = state.loopToken;
     fpsFrames = 0; fpsLastTime = performance.now();
     state.rafId = requestAnimationFrame((t) => processFrame(t, myToken));
@@ -3078,6 +3263,144 @@ async function startCamera(preferredDeviceId = null) {
     DOM.videoOverlayHint.style.display = "flex";
     showPatientCameraAlert("Kamera nicht verfügbar oder blockiert – Touch-Bedienung sofort nutzbar");
     logEvent(`Kamera-Fehler: ${err.message || err}`);
+  }
+}
+
+/* === v0.14.0: 3D-ROTATIONSMATRIX, RAND-/LICHT-VORVERARBEITUNG & QUALITÄTS-CHECK === */
+function extract3DRotationMatrix(matrixObj) {
+  if (!matrixObj || !matrixObj.data || matrixObj.data.length < 16) return null;
+  const d = matrixObj.data;
+  const isColMajor = Math.abs(d[14]) > Math.abs(d[11]) + 1e-3;
+  let r00, r01, r02, r10, r11, r12, r20, r21, r22;
+  if (!isColMajor) {
+    r00 = d[0]; r01 = d[1]; r02 = d[2];
+    r10 = d[4]; r11 = d[5]; r12 = d[6];
+    r20 = d[8]; r21 = d[9]; r22 = d[10];
+  } else {
+    r00 = d[0]; r01 = d[4]; r02 = d[8];
+    r10 = d[1]; r11 = d[5]; r12 = d[9];
+    r20 = d[2]; r21 = d[6]; r22 = d[10];
+  }
+  const vals = [r00, r01, r02, r10, r11, r12, r20, r21, r22];
+  for (let i = 0; i < 9; i++) { if (!Number.isFinite(vals[i])) return null; }
+  const c0 = Math.hypot(r00, r10, r20), c1 = Math.hypot(r01, r11, r21), c2 = Math.hypot(r02, r12, r22);
+  if (c0 < 0.7 || c0 > 1.35 || c1 < 0.7 || c1 > 1.35 || c2 < 0.7 || c2 > 1.35) return null;
+  r00 /= c0; r10 /= c0; r20 /= c0;
+  r01 /= c1; r11 /= c1; r21 /= c1;
+  r02 /= c2; r12 /= c2; r22 /= c2;
+  const det = r00 * (r11 * r22 - r12 * r21) - r01 * (r10 * r22 - r12 * r20) + r02 * (r10 * r21 - r11 * r20);
+  if (!Number.isFinite(det) || det < 0.75 || det > 1.25) return null;
+  return [r00, r01, r02, r10, r11, r12, r20, r21, r22];
+}
+
+function computeRelative3DAngles(c, n, headLocal) {
+  let fx, fy, fz, r10, r00;
+  if (headLocal) {
+    /* R_rel = R_neutral^T * R_cur: dreht im Kopf-Koordinatensystem (voll roll- & neigungskompensiert) */
+    fx = n[0] * c[2] + n[3] * c[5] + n[6] * c[8];
+    fy = n[1] * c[2] + n[4] * c[5] + n[7] * c[8];
+    fz = n[2] * c[2] + n[5] * c[5] + n[8] * c[8];
+    r10 = n[1] * c[0] + n[4] * c[3] + n[7] * c[6];
+    r00 = n[0] * c[0] + n[3] * c[3] + n[6] * c[6];
+  } else {
+    /* R_rel = R_cur * R_neutral^T: Kamera-ausgerichtet */
+    fx = c[0] * n[2] + c[1] * n[5] + c[2] * n[8];
+    fy = c[3] * n[2] + c[4] * n[5] + c[5] * n[8];
+    fz = c[6] * n[2] + c[7] * n[5] + c[8] * n[8];
+    r10 = c[3] * n[0] + c[4] * n[1] + c[5] * n[2];
+    r00 = c[0] * n[0] + c[1] * n[1] + c[2] * n[2];
+  }
+  const safeZ = Math.max(0.22, fz);
+  return {
+    yawDeg: -Math.atan2(fx, safeZ) * (180 / Math.PI),
+    pitchDeg: -Math.atan2(fy, safeZ) * (180 / Math.PI),
+    rollDeg: Math.atan2(r10, r00) * (180 / Math.PI)
+  };
+}
+
+function sampleFrameLighting() {
+  if (DOM.video.readyState < 2) return;
+  try {
+    lumaCtx.drawImage(DOM.video, 0, 0, 32, 24);
+    const data = lumaCtx.getImageData(0, 0, 32, 24).data;
+    let sum = 0, sumSq = 0;
+    const count = 32 * 24;
+    for (let i = 0; i < data.length; i += 4) {
+      const y = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      sum += y; sumSq += y * y;
+    }
+    const mean = sum / count;
+    const variance = Math.max(0, (sumSq / count) - mean * mean);
+    state.meanLuma = mean;
+    state.lumaStd = Math.sqrt(variance);
+  } catch {}
+}
+
+function prepareDetectionInput() {
+  state.lumaFrameTick++;
+  if (state.lumaFrameTick % 12 === 1) sampleFrameLighting();
+  const lowLight = state.meanLuma < APP_META.lowLightLumaThreshold || state.lumaStd < 28;
+  const needEdgeHelp = state.edgeWarning || state.lostFramesCount >= 2 || !state.hasNeutralPose;
+  const useBoost = state.lightBoostMode === "always" || (state.lightBoostMode === "auto" && (lowLight || needEdgeHelp));
+  state.lightBoostActive = useBoost;
+  if (!useBoost) {
+    state.lastPadRatio = 0;
+    return DOM.video;
+  }
+  const pad = 0.11;
+  state.lastPadRatio = pad;
+  const cw = preprocCanvas.width, ch = preprocCanvas.height;
+  const padX = Math.round(cw * pad), padY = Math.round(ch * pad);
+  const innerW = cw - padX * 2, innerH = ch - padY * 2;
+  preprocCtx.filter = "none";
+  preprocCtx.fillStyle = "#1E2430";
+  preprocCtx.fillRect(0, 0, cw, ch);
+  if (lowLight) {
+    const bright = state.meanLuma < APP_META.lowLightLumaThreshold
+      ? Math.min(1.65, 1.0 + (APP_META.lowLightLumaThreshold - state.meanLuma) / 110)
+      : 1.05;
+    const contrast = state.lumaStd < 30 ? 1.28 : 1.16;
+    try { preprocCtx.filter = `brightness(${bright.toFixed(2)}) contrast(${contrast.toFixed(2)})`; } catch {}
+  } else {
+    try { preprocCtx.filter = "contrast(1.08)"; } catch {}
+  }
+  preprocCtx.drawImage(DOM.video, padX, padY, innerW, innerH);
+  preprocCtx.filter = "none";
+  return preprocCanvas;
+}
+
+function unmapLandmarksFromPadding(lm, pad) {
+  if (!pad || pad <= 0.001) return lm;
+  const scale = 1.0 / (1.0 - 2.0 * pad);
+  const out = new Array(lm.length);
+  for (let i = 0; i < lm.length; i++) {
+    const p = lm[i];
+    out[i] = { x: (p.x - pad) * scale, y: (p.y - pad) * scale, z: p.z };
+  }
+  return out;
+}
+
+function syncEdgeLightBadge(now) {
+  if (!DOM.edgeLightBadge || !DOM.edgeLightBadgeText) return;
+  let txt = "";
+  let isWarn = false;
+  if (state.faceDetected && !state.occlusionPaused && !state.manualPaused) {
+    if (state.edgeWarning) {
+      txt = "⚠ Kopf nahe am Bildrand – Rand-Schutz aktiv (bei Bedarf leicht mittiger halten)";
+      isWarn = true;
+    } else if (state.meanLuma < 58 && state.lightBoostActive) {
+      txt = "🌙 Schwaches Licht erkannt – Kontrast- & Kontur-Boost aktiv";
+      isWarn = false;
+    }
+  }
+  if (txt !== state.diag.lastEdgeBadgeText) {
+    state.diag.lastEdgeBadgeText = txt;
+    DOM.edgeLightBadge.classList.toggle("visible", Boolean(txt));
+    DOM.edgeLightBadge.classList.toggle("is-warn", isWarn);
+    if (txt) {
+      DOM.edgeLightBadgeText.textContent = txt;
+      if (isWarn) recordDiagEvent("edgeWarn", txt, now);
+    }
   }
 }
 
@@ -3102,6 +3425,17 @@ function softBlendNeutralTowardCurrent(alpha) {
   np.lX += (cur.lX - np.lX) * alpha; np.lY += (cur.lY - np.lY) * alpha;
   np.rX += (cur.rX - np.rX) * alpha; np.rY += (cur.rY - np.rY) * alpha;
   state.neutralSpan += (cur.span - state.neutralSpan) * alpha;
+  if (state.hasValidRot3D && state.hasNeutralRot3D) {
+    const nr = state.neutralRot3D, cr = state.currentRot3D;
+    for (let i = 0; i < 9; i++) nr[i] += (cr[i] - nr[i]) * alpha;
+    /* Re-orthonormalisiere Spalten nach sanftem Blending */
+    const c0 = Math.hypot(nr[0], nr[3], nr[6]) || 1;
+    const c1 = Math.hypot(nr[1], nr[4], nr[7]) || 1;
+    const c2 = Math.hypot(nr[2], nr[5], nr[8]) || 1;
+    nr[0] /= c0; nr[3] /= c0; nr[6] /= c0;
+    nr[1] /= c1; nr[4] /= c1; nr[7] /= c1;
+    nr[2] /= c2; nr[5] /= c2; nr[8] /= c2;
+  }
 }
 
 function processDoubleBlink(blinkL, blinkR, browUp, now) {
@@ -3224,7 +3558,10 @@ function setTileProgress(el, progress) {
 
 function setFocusedTileDirectly(tileEl, now, applyTransitionLock = true) {
   if (state.hoveredEl && state.hoveredEl !== tileEl) {
-    state.hoveredEl.classList.remove("gaze-hover", "occlusion-paused");
+    if (state.focusEnterTime > 0 && (now - state.focusEnterTime) < 260 && !state.dwellTriggeredForCurrentHover) {
+      state.diag.overshoots++;
+    }
+    state.hoveredEl.classList.remove("gaze-hover", "occlusion-paused", "magnet-locked");
     clearTileProgress(state.hoveredEl);
   }
   state.hoveredEl = tileEl || null;
@@ -3364,17 +3701,23 @@ function writeTelemetryThrottled(now, eulerText, deltaText, blinkText) {
   if (blinkText !== state.lastTeleBlinkText) { DOM.teleBlendshapes.textContent = blinkText; state.lastTeleBlinkText = blinkText; }
 }
 
-function processMediaPipeResults(results, now) {
+function processMediaPipeResults(results, now, padRatio = 0, detectMs = 0) {
   const hasFace = Boolean(results && results.faceLandmarks && results.faceLandmarks.length > 0 && results.faceLandmarks[0].length > 362);
   let validLandmarks = false;
+  let lm = null;
   if (hasFace) {
-    const lmCheck = results.faceLandmarks[0];
-    const p6 = lmCheck[6], p197 = lmCheck[197], p133 = lmCheck[133], p362 = lmCheck[362];
-    const allFinite = [p6, p197, p133, p362].every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x > 0.005 && p.x < 0.995 && p.y > 0.005 && p.y < 0.995);
-    if (allFinite && Math.hypot(p362.x - p133.x, p362.y - p133.y) >= 0.02) validLandmarks = true;
+    lm = padRatio > 0.001 ? unmapLandmarksFromPadding(results.faceLandmarks[0], padRatio) : results.faceLandmarks[0];
+    const p6 = lm[6], p197 = lm[197], p133 = lm[133], p362 = lm[362];
+    /* Rand-sichere Validierung: akzeptiert Gesichter bis leicht über den Bildrand hinaus (-0.08..1.08),
+       solange die innere Schädel-T-Zone (Augenwinkel + Nasenrücken) geometrisch plausibel bleibt */
+    const allFinite = [p6, p197, p133, p362].every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= -0.08 && p.x <= 1.08 && p.y >= -0.08 && p.y <= 1.08);
+    const eyeSpan = allFinite ? Math.hypot(p362.x - p133.x, p362.y - p133.y) : 0;
+    if (allFinite && eyeSpan >= 0.018 && eyeSpan <= 0.65) validLandmarks = true;
   }
   if (!validLandmarks) {
     state.lostFramesCount++;
+    state.trackingSource = "lost";
+    state.faceQualityScore = 0;
     /* GPU-Empty-Watchdog: Falls Mobile-WebGL-GPU dauerhaft leere Ergebnisse liefert, automatisch auf CPU wechseln */
     if (!state.hasNeutralPose && state.mpDelegate === "GPU" && !state.autoSwitchedToCpu) {
       state.gpuEmptyStreak++;
@@ -3385,10 +3728,11 @@ function processMediaPipeResults(results, now) {
         return;
       }
     }
-    if (state.lostFramesCount >= 6) {
+    if (state.lostFramesCount >= 8) {
       if (state.hasNeutralPose && !state.occlusionPaused) {
         state.occlusionPaused = true;
         state.evalMetrics.occlusionEvents++;
+        recordDiagEvent("occlusion", "Gesicht kurz verloren / verdeckt", now);
         DOM.occlusionBadge.classList.add("visible");
         DOM.camDot.className = "dot paused";
         if (state.hoveredEl) state.hoveredEl.classList.add("occlusion-paused");
@@ -3396,8 +3740,10 @@ function processMediaPipeResults(results, now) {
       }
       state.faceDetected = false; state.allLandmarksNorm = null; state.hasKeyLandmarks = false;
       state.blinkCount = 0; BlinkUI.reset();
+      syncEdgeLightBadge(now);
       updateNeutralIndicatorVisuals(0, 0, now);
     }
+    pushDiagSample(now, 0, 0, 0, 0, 0, detectMs);
     return;
   }
   state.gpuEmptyStreak = 0;
@@ -3409,10 +3755,32 @@ function processMediaPipeResults(results, now) {
     logEvent("Gesicht wieder stabil erkannt – Steuerung fortgesetzt.");
   }
   state.lostFramesCount = 0; state.faceDetected = true;
-  const lm = results.faceLandmarks[0];
   state.allLandmarksNorm = lm;
   const aspect = updateCurrent4Points2D(lm);
   const cur = state.currentPts;
+
+  /* 3D-Transformationsmatrix extrahieren & prüfen */
+  const matList = results.facialTransformationMatrixes;
+  const rot3D = (matList && matList.length > 0) ? extract3DRotationMatrix(matList[0]) : null;
+  if (rot3D) {
+    state.currentRot3D = rot3D;
+    state.hasValidRot3D = true;
+  } else {
+    state.hasValidRot3D = false;
+  }
+
+  /* Rand-Nähe & Erkennungs-Qualitäts-Score berechnen (Haar-/Licht-/Rand-Robustheit) */
+  const centerX = (cur.lX + cur.rX + cur.nX) / 3;
+  const centerY = (cur.lY + cur.rY + cur.nY) / 3;
+  const edgeDist = Math.min(centerX, 1 - centerX, centerY, 1 - centerY);
+  state.edgeWarning = edgeDist < APP_META.edgeMarginNorm;
+  const spanRatio = state.hasNeutralPose ? (cur.span / Math.max(0.02, state.neutralSpan)) : 1.0;
+  const spanPenalty = Math.min(28, Math.abs(1 - spanRatio) * 55);
+  const edgePenalty = edgeDist < 0.14 ? Math.min(30, ((0.14 - Math.max(0, edgeDist)) / 0.14) * 30) : 0;
+  const lightPenalty = state.meanLuma < 55 ? Math.min(22, (55 - state.meanLuma) * 0.5) : 0;
+  const matBonus = state.hasValidRot3D ? 0 : 12;
+  state.faceQualityScore = Math.max(15, Math.min(100, Math.round(100 - spanPenalty - edgePenalty - lightPenalty - matBonus)));
+  syncEdgeLightBadge(now);
 
   if (!state.patientCleanMode) {
     if (state.zoomLevel > 1.01) {
@@ -3442,14 +3810,18 @@ function processMediaPipeResults(results, now) {
   state.blinkLeft = blinkL; state.blinkRight = blinkR; state.eyebrowUp = browUp;
   processDoubleBlink(blinkL, blinkR, browUp, now);
 
-  if (!state.hasNeutralPose) { captureNeutralZeroPoint(); logEvent("4-Punkte-2D-Nullpunkt gesetzt."); }
+  if (!state.hasNeutralPose) { captureNeutralZeroPoint(); logEvent(state.hasValidRot3D ? "3D-Kopfrotations- & 2D-Nullpunkt gesetzt." : "4-Punkte-2D-Nullpunkt gesetzt."); }
+  if (state.hasValidRot3D && !state.hasNeutralRot3D) {
+    state.neutralRot3D = state.currentRot3D.slice();
+    state.hasNeutralRot3D = true;
+  }
 
+  /* 1) Klassisches 4-Punkte-2D-Signal (für Vergleich & nahtlosen Fallback) */
   const np = state.neutralPts, invSpan = 1.0 / Math.max(0.02, state.neutralSpan);
   const eyeDx = (((cur.lX - np.lX) + (cur.rX - np.rX)) * 0.5) * invSpan;
   const eyeDy = (((cur.lY - np.lY) + (cur.rY - np.rY)) * 0.5) * aspect * invSpan;
   const noseDx = ((cur.nX - np.nX) * 0.65 + (cur.bX - np.bX) * 0.35) * invSpan;
   const noseDy = ((cur.nY - np.nY) * 0.65 + (cur.bY - np.bY) * 0.35) * aspect * invSpan;
-
   let normMoveX = state.poseMode === "strict2D" ? coherentPairDelta(eyeDx, noseDx) : (eyeDx + noseDx) * 0.5;
   let normMoveY = state.poseMode === "strict2D" ? coherentPairDelta(eyeDy, noseDy) : (eyeDy + noseDy) * 0.5;
   if (state.rollCompEnabled && Math.abs(cur.rollDeg) > 1.5) {
@@ -3459,8 +3831,49 @@ function processMediaPipeResults(results, now) {
     const ry = normMoveX * sinR + normMoveY * cosR;
     normMoveX = rx; normMoveY = ry;
   }
-  const rawEquivYawDeg = normMoveX * APP_META.spanToEquivDeg;
-  const rawEquivPitchDeg = normMoveY * APP_META.spanToEquivDeg;
+  const yaw2DDeg = normMoveX * APP_META.spanToEquivDeg;
+  const pitch2DDeg = normMoveY * APP_META.spanToEquivDeg;
+  state.lastYaw2D = yaw2DDeg;
+  state.lastPitch2D = pitch2DDeg;
+
+  /* 2) Echte 3D-Kopfrotation (R_rel = R_neutral^T * R_cur) – immun gegen Hand-Holding-Wackeln */
+  let yaw3DDeg = yaw2DDeg, pitch3DDeg = pitch2DDeg, roll3DDeg = cur.rollDeg;
+  let used3D = false;
+  if (state.hasValidRot3D && state.hasNeutralRot3D && (state.poseMode === "hybrid3D" || state.poseMode === "pure3D")) {
+    const rel3D = computeRelative3DAngles(state.currentRot3D, state.neutralRot3D, state.rollCompEnabled);
+    /* Anti-Sprung-Filter gegen plötzliche Haar-/Licht-Ausreißer (> 18° in 1 Frame) */
+    const jump = Math.hypot(rel3D.yawDeg - state.lastYaw3D, rel3D.pitchDeg - state.lastPitch3D);
+    if (jump > APP_META.outlierJumpDeg && state.hasNeutralPose) {
+      yaw3DDeg = state.lastYaw3D + (rel3D.yawDeg - state.lastYaw3D) * 0.20;
+      pitch3DDeg = state.lastPitch3D + (rel3D.pitchDeg - state.lastPitch3D) * 0.20;
+    } else {
+      yaw3DDeg = rel3D.yawDeg;
+      pitch3DDeg = rel3D.pitchDeg;
+    }
+    roll3DDeg = rel3D.rollDeg;
+    state.lastYaw3D = yaw3DDeg;
+    state.lastPitch3D = pitch3DDeg;
+    state.lastRoll3D = roll3DDeg;
+    used3D = true;
+  }
+
+  let rawEquivYawDeg, rawEquivPitchDeg;
+  if (used3D) {
+    if (state.poseMode === "pure3D") {
+      rawEquivYawDeg = yaw3DDeg;
+      rawEquivPitchDeg = pitch3DDeg;
+    } else {
+      /* Hybrid-3D: 88 % reine 3D-Rotation + 12 % innere 2D-Schädelpunkte für extra Ruhe bei schwachem Licht */
+      const w3d = state.edgeWarning ? 0.94 : 0.88;
+      rawEquivYawDeg = yaw3DDeg * w3d + yaw2DDeg * (1 - w3d);
+      rawEquivPitchDeg = pitch3DDeg * w3d + pitch2DDeg * (1 - w3d);
+    }
+    state.trackingSource = "3d";
+  } else {
+    rawEquivYawDeg = yaw2DDeg;
+    rawEquivPitchDeg = pitch2DDeg;
+    state.trackingSource = "2d";
+  }
 
   let equivYawDeg = rawEquivYawDeg;
   let equivPitchDeg = rawEquivPitchDeg;
@@ -3504,18 +3917,21 @@ function processMediaPipeResults(results, now) {
     }
   }
 
-  const eulerStr = !state.patientCleanMode ? `${equivYawDeg >= 0 ? "+" : ""}${equivYawDeg.toFixed(1)}° / ${equivPitchDeg >= 0 ? "+" : ""}${equivPitchDeg.toFixed(1)}° / ${cur.rollDeg.toFixed(1)}°` : "";
+  const shownRoll = used3D ? roll3DDeg : cur.rollDeg;
+  const eulerStr = !state.patientCleanMode ? `${used3D ? "3D" : "2D"} ${equivYawDeg >= 0 ? "+" : ""}${equivYawDeg.toFixed(1)}° / ${equivPitchDeg >= 0 ? "+" : ""}${equivPitchDeg.toFixed(1)}° / ${shownRoll.toFixed(1)}°` : "";
   const blinkStr = !state.patientCleanMode ? `${Math.round(blinkL * 100)}% / ${Math.round(blinkR * 100)}% • Braue ${Math.round(browUp * 100)}%` : "";
 
   if (state.manualPaused || isBlockingModalOpen()) {
     updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now);
     if (!state.patientCleanMode) writeTelemetryThrottled(now, eulerStr, isBlockingModalOpen() ? "PAUSE (MODAL OFFEN)" : "PAUSE (HAND-HOLDING)", blinkStr);
+    pushDiagSample(now, equivYawDeg, equivPitchDeg, shownRoll, yaw2DDeg, pitch2DDeg, detectMs);
     return;
   }
 
   if (state.controlMode === "scan") {
     updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now);
     if (!state.patientCleanMode) writeTelemetryThrottled(now, eulerStr, `SCANNING • ${(state.scanIntervalMs / 1000).toFixed(1)}s`, blinkStr);
+    pushDiagSample(now, equivYawDeg, equivPitchDeg, shownRoll, yaw2DDeg, pitch2DDeg, detectMs);
     return;
   }
 
@@ -3523,11 +3939,13 @@ function processMediaPipeResults(results, now) {
     if (state.confirmOverlayOpen) {
       ensureStepFocusInitialized(now);
       updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now);
+      pushDiagSample(now, equivYawDeg, equivPitchDeg, shownRoll, yaw2DDeg, pitch2DDeg, detectMs);
       return;
     }
     processStepModeNavigation(equivYawDeg, equivPitchDeg, now);
     updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now);
     if (!state.patientCleanMode) writeTelemetryThrottled(now, eulerStr, `SCHRITT • ${state.stepArmed ? "BEREIT" : "MITTE/RUHE"}`, blinkStr);
+    pushDiagSample(now, equivYawDeg, equivPitchDeg, shownRoll, yaw2DDeg, pitch2DDeg, detectMs);
     return;
   }
 
@@ -3535,7 +3953,7 @@ function processMediaPipeResults(results, now) {
   if (state.controlMode === "touchpad") {
     const dtTp = state.lastTouchpadTime > 0 ? Math.max(0.008, Math.min(0.12, (now - state.lastTouchpadTime) / 1000)) : 0.033;
     state.lastTouchpadTime = now;
-    const isConfirming = state.blinkCount === 1 || state.slowBlinkSince > 0 || state.eyebrowSince > 0;
+    const isConfirming = state.preBlinkFrozen || state.blinkCount === 1 || state.slowBlinkSince > 0 || state.eyebrowSince > 0;
     const dz = Math.max(1.2, state.touchpadDeadzoneDeg + state.poseDeadzone * 0.6);
     const mag = Math.hypot(equivYawDeg, equivPitchDeg * state.pitchBoost);
     if (!isConfirming && mag > dz) {
@@ -3552,34 +3970,40 @@ function processMediaPipeResults(results, now) {
     DOM.gazeCursor.classList.toggle("is-hold-locked", state.holdIsLocked);
     updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now);
     if (!state.patientCleanMode) writeTelemetryThrottled(now, eulerStr, state.holdIsLocked ? "TOUCHPAD • GEPARKT" : "TOUCHPAD • GLEITET", blinkStr);
+    pushDiagSample(now, equivYawDeg, equivPitchDeg, shownRoll, yaw2DDeg, pitch2DDeg, detectMs);
     return;
   }
 
-  /* === OPTION A: FREIER FOKUS (Stufenlose weiche Ruhezone ohne Stick-Slip + 60Hz-Ziel) === */
-  const rawDx = equivYawDeg * 1.40, rawDy = equivPitchDeg * 1.40;
-  const softRadius = Math.max(0.08, state.poseDeadzone * 0.85);
-  const offX = rawDx - state.holdAnchorX, offY = rawDy - state.holdAnchorY;
-  const offDist = Math.hypot(offX, offY);
-  if (offDist > 0.001) {
-    const t = Math.min(1, offDist / softRadius);
-    const smoothGain = t * t * (3 - 2 * t);
-    const step = offDist * (0.14 + 0.86 * smoothGain);
-    state.holdAnchorX += (offX / offDist) * step;
-    state.holdAnchorY += (offY / offDist) * step;
+  /* === OPTION A: FREIER FOKUS (Stufenlose weiche Ruhezone + Pre-Blink-Lock + 60Hz-Ziel) === */
+  if (!state.preBlinkFrozen) {
+    const rawDx = equivYawDeg * 1.40, rawDy = equivPitchDeg * 1.40;
+    const softRadius = Math.max(0.08, state.poseDeadzone * 0.85);
+    const offX = rawDx - state.holdAnchorX, offY = rawDy - state.holdAnchorY;
+    const offDist = Math.hypot(offX, offY);
+    if (offDist > 0.001) {
+      const t = Math.min(1, offDist / softRadius);
+      const smoothGain = t * t * (3 - 2 * t);
+      const step = offDist * (0.14 + 0.86 * smoothGain);
+      state.holdAnchorX += (offX / offDist) * step;
+      state.holdAnchorY += (offY / offDist) * step;
+    }
+    state.holdIsLocked = offDist <= softRadius * 0.75;
+    const normDx = state.holdAnchorX, normDy = state.holdAnchorY;
+    const nonLinearX = Math.sign(normDx) * Math.pow(Math.abs(normDx) / 10.0, state.accelCurve) * 10.0;
+    const nonLinearY = Math.sign(normDy) * Math.pow(Math.abs(normDy) / 10.0, state.accelCurve) * 10.0;
+    const halfW = Math.max(140, window.innerWidth * 0.5 - 24), halfH = Math.max(140, window.innerHeight * 0.5 - 24);
+    const clampedX = Math.max(24, Math.min(window.innerWidth - 24, window.innerWidth * 0.5 + (nonLinearX / 15.0) * halfW * state.headGain));
+    const clampedY = Math.max(24, Math.min(window.innerHeight - 24, window.innerHeight * 0.5 + (nonLinearY / 15.0) * halfH * state.headGain * state.pitchBoost));
+    state.targetGazeX = filterX.filter(clampedX, now);
+    state.targetGazeY = filterY.filter(clampedY, now);
   }
-  state.holdIsLocked = offDist <= softRadius * 0.75;
   DOM.gazeCursor.classList.toggle("is-hold-locked", state.holdIsLocked);
   updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now);
-  const normDx = state.holdAnchorX, normDy = state.holdAnchorY;
-  if (!state.patientCleanMode) writeTelemetryThrottled(now, eulerStr, `${state.holdIsLocked ? "RUHIG" : "BEWEGUNG"} • ${normDx.toFixed(1)}, ${normDy.toFixed(1)}`, blinkStr);
-
-  const nonLinearX = Math.sign(normDx) * Math.pow(Math.abs(normDx) / 10.0, state.accelCurve) * 10.0;
-  const nonLinearY = Math.sign(normDy) * Math.pow(Math.abs(normDy) / 10.0, state.accelCurve) * 10.0;
-  const halfW = Math.max(140, window.innerWidth * 0.5 - 24), halfH = Math.max(140, window.innerHeight * 0.5 - 24);
-  const clampedX = Math.max(24, Math.min(window.innerWidth - 24, window.innerWidth * 0.5 + (nonLinearX / 15.0) * halfW * state.headGain));
-  const clampedY = Math.max(24, Math.min(window.innerHeight - 24, window.innerHeight * 0.5 + (nonLinearY / 15.0) * halfH * state.headGain * state.pitchBoost));
-  state.targetGazeX = filterX.filter(clampedX, now);
-  state.targetGazeY = filterY.filter(clampedY, now);
+  if (!state.patientCleanMode) {
+    const tag = state.preBlinkFrozen ? "BLINZEL-FREEZE" : (state.holdIsLocked ? "RUHIG" : "BEWEGUNG");
+    writeTelemetryThrottled(now, eulerStr, `${tag} • ${state.holdAnchorX.toFixed(1)}, ${state.holdAnchorY.toFixed(1)}`, blinkStr);
+  }
+  pushDiagSample(now, equivYawDeg, equivPitchDeg, shownRoll, yaw2DDeg, pitch2DDeg, detectMs);
 }
 
 function updateViewCrop() {
@@ -3832,6 +4256,7 @@ function finalizeSelection(displayLabel, spokenText, iconKey, now, source) {
   state.rectsDirty = true;
   speakText(spokenText);
   showConfirmOverlay(iconKey, displayLabel);
+  recordDiagEvent("trigger", `${source}: ${displayLabel}`, now);
   logEvent(`AUSGELÖST (#${state.hitCounter} / ${source}): „${displayLabel}“`);
   if (source === "Dwell") state.dwellTriggeredForCurrentHover = true;
   state.hoverStart = null;
@@ -3920,11 +4345,18 @@ function exportAnonymizedEvaluation() {
     exportTimestamp: new Date().toISOString(),
     sessionStartIso: m.sessionStartIso,
     trackingModeCurrent: state.poseMode,
+    lightBoostMode: state.lightBoostMode,
+    magnetEnabled: state.magnetEnabled,
+    magnetStrengthPct: Math.round(state.magnetStrength * 100),
+    preBlinkLockEnabled: state.preBlinkLockEnabled,
     highpassEnabled: state.highpassEnabled,
     highpassTauSec: state.highpassTauSec,
     delegateCurrent: state.mpDelegate,
     totalSelections: state.hitCounter,
     averageHitDurationMs: avgMs,
+    rmsJitterPx: Number(state.diag.rmsJitterPx.toFixed(2)),
+    overshoots: state.diag.overshoots,
+    blinkSlipsPrevented: state.diag.blinkSlipsPrevented,
     doubleBlinkStarts: m.blinkStarts,
     doubleBlinkAborts: m.blinkAborts,
     doubleBlinkAbortRatePct: m.blinkStarts > 0 ? Math.round((m.blinkAborts / m.blinkStarts) * 100) : 0,
@@ -3945,6 +4377,356 @@ function exportAnonymizedEvaluation() {
   logEvent("Anonymisierter Evaluations-Export (JSON) heruntergeladen.");
 }
 
+/* === v0.14.0: LIVE-TRACKING-DIAGNOSE, OSZILLOSKOP, CURSOR-SPUR & ZEITREIHEN-RECORDER (100 % RAM-ONLY) === */
+const TRACKING_MODE_ORDER = ["hybrid3D", "pure3D", "mean2D", "strict2D"];
+const TRACKING_MODE_LABELS = {
+  hybrid3D: "Tracking: 3D-Rot + 2D",
+  pure3D: "Tracking: Reine 3D-Rot",
+  mean2D: "Tracking: 4-Pkt 2D (Weich)",
+  strict2D: "Tracking: 4-Pkt 2D (Streng)"
+};
+const LIGHT_BOOST_ORDER = ["auto", "always", "off"];
+const LIGHT_BOOST_LABELS = {
+  auto: "Licht/Rand-Boost: AUTO",
+  always: "Licht/Rand-Boost: IMMER AN",
+  off: "Licht/Rand-Boost: AUS"
+};
+
+function syncTrackingModeUI() {
+  if (!DOM.btnPoseMixMode) return;
+  DOM.btnPoseMixMode.textContent = TRACKING_MODE_LABELS[state.poseMode] || TRACKING_MODE_LABELS.hybrid3D;
+  DOM.btnPoseMixMode.classList.toggle("active-toggle", state.poseMode === "hybrid3D" || state.poseMode === "pure3D");
+  syncCursorVisibility();
+}
+
+function syncLightEdgeBoostUI() {
+  if (!DOM.btnLightEdgeBoost) return;
+  DOM.btnLightEdgeBoost.textContent = LIGHT_BOOST_LABELS[state.lightBoostMode] || LIGHT_BOOST_LABELS.auto;
+  DOM.btnLightEdgeBoost.classList.toggle("active-toggle", state.lightBoostMode !== "off");
+}
+
+function syncMagnetUI() {
+  if (DOM.btnMagnetToggle) {
+    DOM.btnMagnetToggle.textContent = state.magnetEnabled ? "Kachel-Magnet: AN" : "Kachel-Magnet: AUS";
+    DOM.btnMagnetToggle.classList.toggle("active-toggle", state.magnetEnabled);
+  }
+  const pct = Math.round(state.magnetStrength * 100);
+  if (DOM.sliderMagnetStrength) DOM.sliderMagnetStrength.value = String(pct);
+  if (DOM.valMagnetStrength) DOM.valMagnetStrength.textContent = `${pct} %`;
+  syncCursorVisibility();
+}
+
+function syncPreBlinkUI() {
+  if (!DOM.btnPreBlinkToggle) return;
+  DOM.btnPreBlinkToggle.textContent = state.preBlinkLockEnabled ? "Blinzel-Freeze: AN" : "Blinzel-Freeze: AUS";
+  DOM.btnPreBlinkToggle.classList.toggle("active-toggle", state.preBlinkLockEnabled);
+}
+
+function syncDiagRecUI(now = performance.now()) {
+  if (!DOM.diagRecStatus || !DOM.btnRecToggle) return;
+  const n = state.recorder.samples.length;
+  if (state.recorder.active) {
+    const sec = Math.max(0, (now - state.recorder.startTime) / 1000).toFixed(1);
+    DOM.diagRecStatus.textContent = `● REC ${sec}s • ${n} Samples`;
+    DOM.diagRecStatus.classList.add("is-recording");
+    DOM.btnRecToggle.textContent = "■ Aufnahme stoppen";
+    DOM.btnRecToggle.classList.add("rec-active");
+    DOM.btnRecToggle.classList.remove("warn-toggle");
+  } else {
+    DOM.diagRecStatus.textContent = `RAM-only • ${n} Samples`;
+    DOM.diagRecStatus.classList.remove("is-recording");
+    DOM.btnRecToggle.textContent = n > 0 ? "● Neu aufnehmen (60 s)" : "● Aufnahme (60 s)";
+    DOM.btnRecToggle.classList.remove("rec-active");
+    DOM.btnRecToggle.classList.add("warn-toggle");
+  }
+}
+
+function recordDiagEvent(type, detail, now = performance.now()) {
+  if (!state.recorder.active) return;
+  if (state.recorder.events.length >= 250) return;
+  state.recorder.events.push({
+    t: Math.round(now - state.recorder.startTime),
+    type,
+    detail: String(detail || "").slice(0, 80)
+  });
+}
+
+function toggleSeriesRecording(forceState = null) {
+  const now = performance.now();
+  const next = forceState === null ? !state.recorder.active : Boolean(forceState);
+  if (next) {
+    state.recorder.active = true;
+    state.recorder.startTime = now;
+    state.recorder.startIso = new Date().toISOString();
+    state.recorder.samples = [];
+    state.recorder.events = [{ t: 0, type: "start", detail: `${state.controlMode}/${state.poseMode}` }];
+    logEvent("Zeitreihen-Aufnahme gestartet (max. 60 s, 100 % RAM-only).");
+  } else if (state.recorder.active) {
+    state.recorder.active = false;
+    state.recorder.events.push({ t: Math.round(now - state.recorder.startTime), type: "stop", detail: `${state.recorder.samples.length} Samples` });
+    logEvent(`Zeitreihen-Aufnahme beendet (${state.recorder.samples.length} Samples bereit zum Export).`);
+  }
+  syncDiagRecUI(now);
+}
+
+function pushDiagSample(now, yawDeg, pitchDeg, rollDeg, yaw2D, pitch2D, detectMs) {
+  const d = state.diag;
+  if (detectMs > 0) {
+    d.lastDetectMs = detectMs;
+    d.detMsWindow.push(detectMs);
+    if (d.detMsWindow.length > 30) d.detMsWindow.shift();
+  }
+  const maxBlink = Math.max(state.blinkLeft, state.blinkRight);
+  d.oscBuffer.push({ y: yawDeg, p: pitchDeg, b: maxBlink, q: state.faceQualityScore });
+  if (d.oscBuffer.length > 120) d.oscBuffer.shift();
+
+  /* Ruhe-Jitter (RMS px) & Drift (°/s) fortlaufend berechnen */
+  if (state.faceDetected && (state.holdIsLocked || state.preBlinkFrozen)) {
+    d.jitterWindow.push({ x: state.gazeX, y: state.gazeY });
+    if (d.jitterWindow.length > 30) d.jitterWindow.shift();
+    if (d.jitterWindow.length >= 6) {
+      let mx = 0, my = 0;
+      for (let i = 0; i < d.jitterWindow.length; i++) { mx += d.jitterWindow[i].x; my += d.jitterWindow[i].y; }
+      mx /= d.jitterWindow.length; my /= d.jitterWindow.length;
+      let ss = 0;
+      for (let i = 0; i < d.jitterWindow.length; i++) {
+        const dx = d.jitterWindow[i].x - mx, dy = d.jitterWindow[i].y - my;
+        ss += dx * dx + dy * dy;
+      }
+      d.rmsJitterPx = Math.sqrt(ss / d.jitterWindow.length);
+    }
+    d.driftWindow.push({ t: now, y: yawDeg, p: pitchDeg });
+    if (d.driftWindow.length > 35) d.driftWindow.shift();
+    if (d.driftWindow.length >= 10) {
+      const first = d.driftWindow[0], last = d.driftWindow[d.driftWindow.length - 1];
+      const dtS = Math.max(0.2, (last.t - first.t) / 1000);
+      d.driftDegPerSec = Math.hypot(last.y - first.y, last.p - first.p) / dtS;
+    }
+  } else if (d.jitterWindow.length > 12) {
+    d.jitterWindow.shift();
+  }
+
+  /* Zeitreihen-Aufzeichnung (RAM-only Ringpuffer bis 60 s / 2400 Samples) */
+  if (state.recorder.active) {
+    const relT = now - state.recorder.startTime;
+    if (relT >= APP_META.maxSeriesDurationMs || state.recorder.samples.length >= APP_META.maxSeriesSamples) {
+      toggleSeriesRecording(false);
+    } else {
+      const lockCode = state.preBlinkFrozen ? 3 : (state.magnetEnabled && state.hoveredEl ? 2 : (state.holdIsLocked ? 1 : 0));
+      const tileLbl = state.hoveredEl ? (state.hoveredEl.dataset.label || state.hoveredEl.id || "") : "";
+      state.recorder.samples.push({
+        t: Math.round(relT),
+        yaw3d: Number(yawDeg.toFixed(2)),
+        pitch3d: Number(pitchDeg.toFixed(2)),
+        roll3d: Number(rollDeg.toFixed(2)),
+        yaw2d: Number(yaw2D.toFixed(2)),
+        pitch2d: Number(pitch2D.toFixed(2)),
+        rawX: Math.round(state.rawGazeX),
+        rawY: Math.round(state.rawGazeY),
+        gx: Math.round(state.gazeX),
+        gy: Math.round(state.gazeY),
+        q: state.faceQualityScore,
+        src: state.trackingSource,
+        edge: state.edgeWarning ? 1 : 0,
+        luma: Math.round(state.meanLuma),
+        boost: state.lightBoostActive ? 1 : 0,
+        bL: Math.round(state.blinkLeft * 100),
+        bR: Math.round(state.blinkRight * 100),
+        brow: Math.round(state.eyebrowUp * 100),
+        lock: lockCode,
+        tile: tileLbl,
+        detMs: Number(detectMs.toFixed(1))
+      });
+    }
+  }
+
+  if (!state.patientCleanMode && (now - d.lastDiagUiTime) >= 140) {
+    d.lastDiagUiTime = now;
+    const avgDet = d.detMsWindow.length
+      ? (d.detMsWindow.reduce((a, b) => a + b, 0) / d.detMsWindow.length)
+      : 0;
+    if (DOM.diagQualityVal) {
+      const srcTag = state.trackingSource === "3d" ? "3D-Matrix" : (state.trackingSource === "2d" ? "2D-Fallback" : "Kein Gesicht");
+      const edgeTag = state.edgeWarning ? " • RAND!" : "";
+      DOM.diagQualityVal.textContent = `${srcTag} • ${state.faceQualityScore}% • Luma ${Math.round(state.meanLuma)}${edgeTag}`;
+    }
+    if (DOM.diagJitterVal) {
+      DOM.diagJitterVal.textContent = `${d.rmsJitterPx.toFixed(1)} px • ${d.driftDegPerSec.toFixed(2)}°/s`;
+    }
+    if (DOM.diagLatencyVal) {
+      DOM.diagLatencyVal.textContent = `${avgDet > 0 ? avgDet.toFixed(1) : "–"} ms • Boost ${state.lightBoostActive ? "AN" : "AUS"}`;
+    }
+    if (DOM.diagStabilityVal) {
+      DOM.diagStabilityVal.textContent = `${d.overshoots} Überschw. • ${d.blinkSlipsPrevented} gerettet`;
+    }
+    syncDiagRecUI(now);
+  }
+  if (!state.patientCleanMode && (now - d.lastOscDrawTime) >= 66) {
+    d.lastOscDrawTime = now;
+    renderDiagOscilloscope();
+  }
+}
+
+function renderDiagOscilloscope() {
+  if (!diagOscCtx || !DOM.diagOscCanvas || state.patientCleanMode) return;
+  const w = DOM.diagOscCanvas.width, h = DOM.diagOscCanvas.height;
+  diagOscCtx.fillStyle = "#05080D";
+  diagOscCtx.fillRect(0, 0, w, h);
+  /* Mittel-Linie (0°) */
+  diagOscCtx.strokeStyle = "rgba(148, 163, 184, 0.22)";
+  diagOscCtx.lineWidth = 1;
+  diagOscCtx.beginPath(); diagOscCtx.moveTo(0, h * 0.5); diagOscCtx.lineTo(w, h * 0.5); diagOscCtx.stroke();
+  const buf = state.diag.oscBuffer;
+  if (buf.length < 2) return;
+  const stepX = w / 119;
+  const drawSeries = (getter, color, scaleY, baseY) => {
+    diagOscCtx.strokeStyle = color;
+    diagOscCtx.lineWidth = 1.6;
+    diagOscCtx.beginPath();
+    for (let i = 0; i < buf.length; i++) {
+      const x = i * stepX;
+      const y = Math.max(2, Math.min(h - 2, baseY - getter(buf[i]) * scaleY));
+      if (i === 0) diagOscCtx.moveTo(x, y); else diagOscCtx.lineTo(x, y);
+    }
+    diagOscCtx.stroke();
+  };
+  drawSeries(s => s.q / 100, "rgba(34, 197, 94, 0.45)", h * 0.85, h - 3);
+  drawSeries(s => s.y, "#38BDF8", (h * 0.44) / 18, h * 0.5);
+  drawSeries(s => s.p, "#FACC15", (h * 0.44) / 18, h * 0.5);
+  drawSeries(s => s.b, "#F472B6", h * 0.78, h - 4);
+}
+
+function renderDiagTrailOverlay(now) {
+  if (!diagTrailCtx || !DOM.diagTrailCanvas) return;
+  if (!state.diag.trailEnabled || state.patientCleanMode) {
+    DOM.diagTrailCanvas.classList.remove("visible");
+    return;
+  }
+  DOM.diagTrailCanvas.classList.add("visible");
+  const w = window.innerWidth, h = window.innerHeight;
+  if (DOM.diagTrailCanvas.width !== w || DOM.diagTrailCanvas.height !== h) {
+    DOM.diagTrailCanvas.width = w; DOM.diagTrailCanvas.height = h;
+  }
+  diagTrailCtx.clearRect(0, 0, w, h);
+  const tb = state.diag.trailBuffer;
+  tb.push({ rx: state.rawGazeX, ry: state.rawGazeY, gx: state.gazeX, gy: state.gazeY, locked: state.magnetEnabled && Boolean(state.hoveredEl), t: now });
+  if (tb.length > 48) tb.shift();
+  if (tb.length >= 2) {
+    /* Roh-Spur (Cyan gestrichelt) vs. Magnet-Spur (Gelb/Grün) */
+    for (let i = 1; i < tb.length; i++) {
+      const a = i / tb.length;
+      diagTrailCtx.strokeStyle = `rgba(56, 189, 248, ${(a * 0.45).toFixed(2)})`;
+      diagTrailCtx.lineWidth = 1.5;
+      diagTrailCtx.beginPath(); diagTrailCtx.moveTo(tb[i - 1].rx, tb[i - 1].ry); diagTrailCtx.lineTo(tb[i].rx, tb[i].ry); diagTrailCtx.stroke();
+      diagTrailCtx.strokeStyle = tb[i].locked ? `rgba(34, 197, 94, ${(a * 0.85).toFixed(2)})` : `rgba(250, 204, 21, ${(a * 0.75).toFixed(2)})`;
+      diagTrailCtx.lineWidth = 2.6;
+      diagTrailCtx.beginPath(); diagTrailCtx.moveTo(tb[i - 1].gx, tb[i - 1].gy); diagTrailCtx.lineTo(tb[i].gx, tb[i].gy); diagTrailCtx.stroke();
+    }
+    const last = tb[tb.length - 1];
+    /* Magnet-Linie zwischen Roh-Ziel und eingerastetem Cursor */
+    if (Math.hypot(last.gx - last.rx, last.gy - last.ry) > 3) {
+      diagTrailCtx.strokeStyle = "rgba(34, 197, 94, 0.75)";
+      diagTrailCtx.lineWidth = 1.8;
+      diagTrailCtx.setLineDash([4, 3]);
+      diagTrailCtx.beginPath(); diagTrailCtx.moveTo(last.rx, last.ry); diagTrailCtx.lineTo(last.gx, last.gy); diagTrailCtx.stroke();
+      diagTrailCtx.setLineDash([]);
+    }
+    diagTrailCtx.fillStyle = "#38BDF8";
+    diagTrailCtx.beginPath(); diagTrailCtx.arc(last.rx, last.ry, 4, 0, Math.PI * 2); diagTrailCtx.fill();
+  }
+}
+
+function buildTimeSeriesPayload() {
+  const samples = state.recorder.samples;
+  const n = samples.length;
+  let sumDet = 0, cntDet = 0, cnt3d = 0, cnt2d = 0, cntLost = 0, cntEdge = 0, cntBoost = 0, maxYaw = 0, maxPitch = 0, sumQ = 0;
+  for (let i = 0; i < n; i++) {
+    const s = samples[i];
+    if (s.detMs > 0) { sumDet += s.detMs; cntDet++; }
+    if (s.src === "3d") cnt3d++;
+    else if (s.src === "2d") cnt2d++;
+    else cntLost++;
+    if (s.edge) cntEdge++;
+    if (s.boost) cntBoost++;
+    if (Math.abs(s.yaw3d) > maxYaw) maxYaw = Math.abs(s.yaw3d);
+    if (Math.abs(s.pitch3d) > maxPitch) maxPitch = Math.abs(s.pitch3d);
+    sumQ += s.q;
+  }
+  const durationMs = n >= 2 ? (samples[n - 1].t - samples[0].t) : 0;
+  if (state.rectsDirty) refreshTargetRects();
+  const targets = state.cachedRects.map(item => ({
+    label: item.el.dataset.label || item.el.id || "",
+    left: Math.round(item.rect.left), top: Math.round(item.rect.top),
+    width: Math.round(item.rect.width), height: Math.round(item.rect.height)
+  }));
+  return {
+    meta: {
+      appVersion: APP_META.version,
+      exportTimestamp: new Date().toISOString(),
+      recordingStartIso: state.recorder.startIso || new Date().toISOString(),
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      isMobileDevice,
+      delegate: state.mpDelegate,
+      controlMode: state.controlMode,
+      trackingMode: state.poseMode,
+      lightBoostMode: state.lightBoostMode,
+      confirmTrigger: state.confirmTrigger,
+      settings: {
+        headGain: state.headGain,
+        pitchBoost: state.pitchBoost,
+        accelCurve: state.accelCurve,
+        stabilize: state.stabilize,
+        poseDeadzone: state.poseDeadzone,
+        hysteresisPx: state.hysteresisPx,
+        focusDebounceMs: state.focusDebounceMs,
+        magnetEnabled: state.magnetEnabled,
+        magnetStrengthPct: Math.round(state.magnetStrength * 100),
+        preBlinkLockEnabled: state.preBlinkLockEnabled,
+        rollCompEnabled: state.rollCompEnabled
+      }
+    },
+    targets,
+    summary: {
+      sampleCount: n,
+      durationMs,
+      avgFps: durationMs > 200 ? Number(((n * 1000) / durationMs).toFixed(1)) : 0,
+      avgDetectMs: cntDet > 0 ? Number((sumDet / cntDet).toFixed(1)) : 0,
+      avgQualityPct: n > 0 ? Math.round(sumQ / n) : 0,
+      sourceRatioPct: {
+        rot3d: n > 0 ? Math.round((cnt3d / n) * 100) : 0,
+        fallback2d: n > 0 ? Math.round((cnt2d / n) * 100) : 0,
+        lost: n > 0 ? Math.round((cntLost / n) * 100) : 0
+      },
+      edgeWarningPct: n > 0 ? Math.round((cntEdge / n) * 100) : 0,
+      lightBoostPct: n > 0 ? Math.round((cntBoost / n) * 100) : 0,
+      maxAbsYawDeg: Number(maxYaw.toFixed(2)),
+      maxAbsPitchDeg: Number(maxPitch.toFixed(2)),
+      rmsJitterPx: Number(state.diag.rmsJitterPx.toFixed(2)),
+      driftDegPerSec: Number(state.diag.driftDegPerSec.toFixed(2)),
+      overshoots: state.diag.overshoots,
+      blinkSlipsPrevented: state.diag.blinkSlipsPrevented,
+      totalSelections: state.hitCounter
+    },
+    events: state.recorder.events,
+    samples,
+    privacyNotice: "Anonymisierte Tracking-Zeitreihe (100 % RAM-only, keine Bilder, keine personenbezogenen Daten)."
+  };
+}
+
+function exportTimeSeriesJson() {
+  if (state.recorder.active) toggleSeriesRecording(false);
+  const payload = buildTimeSeriesPayload();
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  a.href = url;
+  a.download = `ICU-Speak_TimeSeries_v${APP_META.version}_${stamp}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  logEvent(`Zeitreihen-Export (JSON, ${payload.summary.sampleCount} Samples) heruntergeladen.`);
+}
+
 function updateCursorAndDwell(now) {
   if (state.manualPaused || isBlockingModalOpen()) { DOM.gazeProgressCircle.style.strokeDashoffset = 138; clearTileProgress(state.hoveredEl); return; }
   if (state.controlMode === "scan") { DOM.gazeProgressCircle.style.strokeDashoffset = 138; clearTileProgress(state.hoveredEl); return; }
@@ -3956,35 +4738,72 @@ function updateCursorAndDwell(now) {
     state.targetGazeX = window.innerWidth / 2;
     state.targetGazeY = window.innerHeight / 2;
   }
+
+  /* v0.14.0: Pre-Blink-Lock – friert Cursor beim Blinzeln/Brauenheben ein und verhindert Abrutschen */
+  const preBlinkNow = state.preBlinkLockEnabled && state.confirmTrigger !== "off" && !state.confirmOverlayOpen && (
+    state.blinkLeft > APP_META.preBlinkTriggerThreshold
+    || state.blinkRight > APP_META.preBlinkTriggerThreshold
+    || (state.confirmTrigger === "eyebrow" && state.eyebrowUp > 0.28)
+    || state.blinkCount === 1
+    || state.slowBlinkSince > 0
+    || state.eyebrowSince > 0
+  );
+  if (preBlinkNow && !state.preBlinkFrozen) {
+    /* 185-ms-Rückblick: Falls der Cursor unmittelbar vor dem Lidschluss durch Blinzel-Nicken abrutschte, Ziel zurückholen */
+    const targetTime = now - APP_META.preBlinkLookbackMs;
+    let bestSnap = null;
+    for (let i = state.preBlinkBuffer.length - 1; i >= 0; i--) {
+      if (state.preBlinkBuffer[i].t <= targetTime) { bestSnap = state.preBlinkBuffer[i]; break; }
+    }
+    if (bestSnap && bestSnap.el && bestSnap.el !== state.hoveredEl && document.body.contains(bestSnap.el)) {
+      setFocusedTileDirectly(bestSnap.el, now, false);
+      state.diag.blinkSlipsPrevented++;
+      recordDiagEvent("blinkLock", `Blinzel-Abrutscher gerettet: ${bestSnap.el.dataset.label || ""}`, now);
+    }
+  }
+  state.preBlinkFrozen = preBlinkNow;
+  DOM.gazeCursor.classList.toggle("is-blink-frozen", state.preBlinkFrozen);
+
   /* 60/120-Hz Display-Interpolation: butterweiche Cursor-Bewegung zwischen Kamera-Frames */
   const dtDisp = state.lastCursorFrameTime > 0 ? Math.max(0.004, Math.min(0.05, (now - state.lastCursorFrameTime) / 1000)) : 0.016;
   state.lastCursorFrameTime = now;
   const followRate = Math.max(7, 21 - state.stabilize * 10);
   const interpAlpha = 1.0 - Math.exp(-followRate * dtDisp);
-  state.gazeX += (state.targetGazeX - state.gazeX) * interpAlpha;
-  state.gazeY += (state.targetGazeY - state.gazeY) * interpAlpha;
-
-  if (Math.abs(state.gazeX - state.lastRenderedGazeX) >= 0.15 || Math.abs(state.gazeY - state.lastRenderedGazeY) >= 0.15) {
-    DOM.gazeCursor.style.transform = `translate3d(${state.gazeX.toFixed(2)}px, ${state.gazeY.toFixed(2)}px, 0)`;
-    state.lastRenderedGazeX = state.gazeX; state.lastRenderedGazeY = state.gazeY;
+  if (!state.preBlinkFrozen) {
+    state.rawGazeX += (state.targetGazeX - state.rawGazeX) * interpAlpha;
+    state.rawGazeY += (state.targetGazeY - state.rawGazeY) * interpAlpha;
   }
+
   if (state.rectsDirty) refreshTargetRects();
   let rawHitTarget = null;
+  let hoveredEntry = null;
   if (state.confirmOverlayOpen) {
     /* PAT-07: Bei offenem Bestätigungs-Overlay ist ausschließlich Rückgängig aktiv */
     rawHitTarget = DOM.btnUndoLastSelection;
+  } else if (state.preBlinkFrozen && state.hoveredEl && document.body.contains(state.hoveredEl)) {
+    rawHitTarget = state.hoveredEl;
+    hoveredEntry = state.cachedRects.find(x => x.el === state.hoveredEl) || null;
   } else {
-    if (state.hoveredEl && state.hysteresisPx > 0) {
+    const magnetExtraHyst = (state.magnetEnabled && state.magnetStrength > 0) ? Math.round(state.magnetStrength * 32) : 0;
+    const totalHyst = state.hysteresisPx + magnetExtraHyst;
+    if (state.hoveredEl && totalHyst > 0) {
       const item = state.cachedRects.find(x => x.el === state.hoveredEl);
       if (item && item.rect.width > 0) {
-        const h = state.hysteresisPx, r = item.rect;
-        if (state.gazeX >= r.left - h && state.gazeX <= r.right + h && state.gazeY >= r.top - h && state.gazeY <= r.bottom + h) rawHitTarget = state.hoveredEl;
+        const r = item.rect;
+        if (state.rawGazeX >= r.left - totalHyst && state.rawGazeX <= r.right + totalHyst && state.rawGazeY >= r.top - totalHyst && state.rawGazeY <= r.bottom + totalHyst) {
+          rawHitTarget = state.hoveredEl;
+          hoveredEntry = item;
+        }
       }
     }
     if (!rawHitTarget) {
       for (let i = 0; i < state.cachedRects.length; i++) {
         const r = state.cachedRects[i].rect;
-        if (r.width > 0 && state.gazeX >= r.left && state.gazeX <= r.right && state.gazeY >= r.top && state.gazeY <= r.bottom) { rawHitTarget = state.cachedRects[i].el; break; }
+        if (r.width > 0 && state.rawGazeX >= r.left && state.rawGazeX <= r.right && state.rawGazeY >= r.top && state.rawGazeY <= r.bottom) {
+          rawHitTarget = state.cachedRects[i].el;
+          hoveredEntry = state.cachedRects[i];
+          break;
+        }
       }
     }
   }
@@ -3993,6 +4812,43 @@ function updateCursorAndDwell(now) {
     else if ((now - state.candidateSince) >= state.focusDebounceMs) setFocusedTileDirectly(rawHitTarget, now, true);
   } else {
     state.candidateEl = null;
+  }
+
+  /* v0.14.0: Kachel-Magnetismus (Target Gravity) – zieht Anzeige-Cursor sanft zur Kachelmitte */
+  const activeEntry = hoveredEntry || (state.hoveredEl ? state.cachedRects.find(x => x.el === state.hoveredEl) : null);
+  const magnetActive = Boolean(state.magnetEnabled && state.magnetStrength > 0.01 && state.hoveredEl && activeEntry && !state.confirmOverlayOpen);
+  if (magnetActive) {
+    const pull = state.magnetStrength;
+    const magTargetX = state.rawGazeX + (activeEntry.cx - state.rawGazeX) * pull;
+    const magTargetY = state.rawGazeY + (activeEntry.cy - state.rawGazeY) * pull;
+    const magAlpha = 1.0 - Math.exp(-16 * dtDisp);
+    state.gazeX += (magTargetX - state.gazeX) * magAlpha;
+    state.gazeY += (magTargetY - state.gazeY) * magAlpha;
+    /* Touchpad-Gleiter Bonus: entspanntes Parken zentriert sanft in der Kachel */
+    if (state.controlMode === "touchpad" && state.holdIsLocked && !state.preBlinkFrozen) {
+      state.targetGazeX += (activeEntry.cx - state.targetGazeX) * (0.04 * pull);
+      state.targetGazeY += (activeEntry.cy - state.targetGazeY) * (0.04 * pull);
+    }
+    state.hoveredEl.classList.add("magnet-locked");
+  } else {
+    if (state.hoveredEl) state.hoveredEl.classList.remove("magnet-locked");
+    state.gazeX = state.rawGazeX;
+    state.gazeY = state.rawGazeY;
+  }
+  DOM.gazeCursor.classList.toggle("is-magnet-locked", magnetActive);
+
+  if (!state.preBlinkFrozen) {
+    state.preBlinkBuffer.push({ t: now, el: state.hoveredEl, x: state.rawGazeX, y: state.rawGazeY });
+    while (state.preBlinkBuffer.length > 0 && (now - state.preBlinkBuffer[0].t) > 360) state.preBlinkBuffer.shift();
+  }
+
+  if (Math.abs(state.gazeX - state.lastRenderedGazeX) >= 0.15 || Math.abs(state.gazeY - state.lastRenderedGazeY) >= 0.15) {
+    DOM.gazeCursor.style.transform = `translate3d(${state.gazeX.toFixed(2)}px, ${state.gazeY.toFixed(2)}px, 0)`;
+    state.lastRenderedGazeX = state.gazeX; state.lastRenderedGazeY = state.gazeY;
+  }
+  if (state.diag.trailEnabled && !state.patientCleanMode) renderDiagTrailOverlay(now);
+
+  if (rawHitTarget === state.hoveredEl) {
     if (state.hoveredEl && state.dwellEnabled && !state.dwellTriggeredForCurrentHover && !state.confirmOverlayOpen) {
       if (!state.hoverStart) state.hoverStart = now;
       const progress = Math.min(1, (now - state.hoverStart) / state.dwellDuration);
@@ -4017,7 +4873,9 @@ function processFrame(now, token) {
     if (state.mpReady && state.faceLandmarker && !state.mpSwitching) {
       const tStart = performance.now();
       try {
-        const results = state.faceLandmarker.detectForVideo(DOM.video, now);
+        const inputSource = prepareDetectionInput();
+        const padUsed = state.lastPadRatio;
+        const results = state.faceLandmarker.detectForVideo(inputSource, now);
         const detectMs = performance.now() - tStart;
         if (detectMs > APP_META.slowFrameThresholdMs && state.mpDelegate === "GPU" && !state.autoSwitchedToCpu) {
           state.slowFramesStreak++;
@@ -4027,7 +4885,7 @@ function processFrame(now, token) {
             initMediaPipeFaceLandmarker("CPU");
           }
         } else state.slowFramesStreak = 0;
-        processMediaPipeResults(results, now);
+        processMediaPipeResults(results, now, padUsed, detectMs);
       } catch (err) { logEvent(`Tracking-Fehler abgefangen: ${err.message || err}`); }
     }
     if (!state.patientCleanMode) { updateViewCrop(); renderDebugCanvas(); }
@@ -4048,16 +4906,24 @@ function captureNeutralZeroPoint(showVisualFeedback = false) {
   np.nX = cur.nX; np.nY = cur.nY; np.bX = cur.bX; np.bY = cur.bY;
   np.lX = cur.lX; np.lY = cur.lY; np.rX = cur.rX; np.rY = cur.rY;
   state.neutralSpan = Math.max(0.02, cur.span); state.hasNeutralPose = true;
+  if (state.hasValidRot3D) {
+    state.neutralRot3D = state.currentRot3D.slice();
+    state.hasNeutralRot3D = true;
+  }
+  state.lastYaw3D = 0; state.lastPitch3D = 0; state.lastRoll3D = 0;
   state.highpassOffsetX = 0; state.highpassOffsetY = 0; state.lastHighpassTime = performance.now(); state.highpassHoldReason = "";
   state.prevEquivX = 0; state.prevEquivY = 0; state.stillSince = 0;
   state.holdAnchorX = 0; state.holdAnchorY = 0; state.holdIsLocked = true; state.holdRadiusFactor = 1.15;
   state.stepArmed = true; state.stepPendingDir = null; state.stepCenterSince = 0;
   state.stepPeakAbsYaw = 0; state.stepPeakAbsPitch = 0;
   state.lastStepHudState = ""; state.lastNeutralUiState = "";
-  state.gazeX = window.innerWidth / 2; state.gazeY = window.innerHeight / 2;
+  state.rawGazeX = window.innerWidth / 2; state.rawGazeY = window.innerHeight / 2;
+  state.gazeX = state.rawGazeX; state.gazeY = state.rawGazeY;
   state.targetGazeX = state.gazeX; state.targetGazeY = state.gazeY;
+  state.preBlinkBuffer = []; state.preBlinkFrozen = false;
   state.lastCursorFrameTime = performance.now(); state.lastTouchpadTime = performance.now();
   filterX.reset(); filterY.reset();
+  recordDiagEvent("zero", "Nullpunkt neu gesetzt", performance.now());
   updateStepHudVisuals(null, performance.now());
   updateNeutralIndicatorVisuals(0, 0, performance.now());
   syncCursorVisibility();
@@ -4095,8 +4961,10 @@ function toggleControlMode() {
     ensureStepFocusInitialized(now); updateStepHudVisuals(null, now);
   } else if (state.controlMode === "free" || state.controlMode === "touchpad") {
     state.holdAnchorX = 0; state.holdAnchorY = 0; state.holdIsLocked = true;
-    state.gazeX = window.innerWidth / 2; state.gazeY = window.innerHeight / 2;
+    state.rawGazeX = window.innerWidth / 2; state.rawGazeY = window.innerHeight / 2;
+    state.gazeX = state.rawGazeX; state.gazeY = state.rawGazeY;
     state.targetGazeX = state.gazeX; state.targetGazeY = state.gazeY;
+    state.preBlinkBuffer = []; state.preBlinkFrozen = false;
     filterX.reset(); filterY.reset();
   }
   syncControlModeUI();
@@ -4165,7 +5033,19 @@ function executeSessionReset() {
   state.dryRun = APP_META.defaultDryRun;
   syncAudioModeUI();
 
-  state.poseMode = "mean2D"; DOM.btnPoseMixMode.textContent = "Tracking: 4-Pkt 2D (Weich)";
+  state.poseMode = APP_META.defaultTrackingMode; syncTrackingModeUI();
+  state.lightBoostMode = APP_META.defaultLightBoostMode; syncLightEdgeBoostUI();
+  state.magnetEnabled = APP_META.defaultMagnetEnabled; state.magnetStrength = APP_META.defaultMagnetStrength; syncMagnetUI();
+  state.preBlinkLockEnabled = APP_META.defaultPreBlinkLockEnabled; state.preBlinkFrozen = false; state.preBlinkBuffer = []; syncPreBlinkUI();
+  state.hasNeutralRot3D = false; state.hasValidRot3D = false;
+  state.neutralRot3D = [1, 0, 0, 0, 1, 0, 0, 0, 1]; state.currentRot3D = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  state.edgeWarning = false; state.lightBoostActive = false; state.faceQualityScore = 0; state.trackingSource = "idle";
+  if (DOM.edgeLightBadge) DOM.edgeLightBadge.classList.remove("visible");
+  state.diag = { trailEnabled: false, oscBuffer: [], trailBuffer: [], jitterWindow: [], driftWindow: [], detMsWindow: [], lastDetectMs: 0, rmsJitterPx: 0, driftDegPerSec: 0, overshoots: 0, blinkSlipsPrevented: 0, lastOscDrawTime: 0, lastDiagUiTime: 0, lastEdgeBadgeText: "" };
+  state.recorder = { active: false, startTime: 0, startIso: "", samples: [], events: [] };
+  if (DOM.btnDiagTrailToggle) { DOM.btnDiagTrailToggle.textContent = "Cursor-Spur: AUS"; DOM.btnDiagTrailToggle.classList.remove("active-toggle"); }
+  if (DOM.diagTrailCanvas) DOM.diagTrailCanvas.classList.remove("visible");
+  syncDiagRecUI(); renderDiagOscilloscope();
   state.autoDriftComp = true; DOM.btnAutoDriftToggle.textContent = "Auto-Drift (Schritt): AN"; DOM.btnAutoDriftToggle.classList.add("active-toggle");
   state.showFullMesh = !isMobileDevice; syncMeshButton();
   state.blinkWindowMs = APP_META.defaultBlinkWindowMs;
@@ -4345,7 +5225,53 @@ DOM.btnDryRunToggle.addEventListener("click", () => {
   logEvent(state.dryRun ? "Sprachausgabe (TTS) stummgeschaltet." : "Sprachausgabe (TTS) aktiviert.");
 });
 DOM.btnToggleMesh.addEventListener("click", () => { state.showFullMesh = !state.showFullMesh; syncMeshButton(); });
-DOM.btnPoseMixMode.addEventListener("click", (e) => { state.poseMode = state.poseMode === "mean2D" ? "strict2D" : "mean2D"; e.target.textContent = state.poseMode === "mean2D" ? "Tracking: 4-Pkt 2D (Weich)" : "Tracking: 4-Pkt 2D (Streng)"; captureNeutralZeroPoint(false); });
+DOM.btnPoseMixMode.addEventListener("click", () => {
+  const idx = TRACKING_MODE_ORDER.indexOf(state.poseMode);
+  state.poseMode = TRACKING_MODE_ORDER[(idx + 1) % TRACKING_MODE_ORDER.length];
+  syncTrackingModeUI();
+  captureNeutralZeroPoint(false);
+  logEvent(`Tracking-Verfahren umgestellt auf: ${TRACKING_MODE_LABELS[state.poseMode]}.`);
+});
+if (DOM.btnLightEdgeBoost) {
+  DOM.btnLightEdgeBoost.addEventListener("click", () => {
+    const idx = LIGHT_BOOST_ORDER.indexOf(state.lightBoostMode);
+    state.lightBoostMode = LIGHT_BOOST_ORDER[(idx + 1) % LIGHT_BOOST_ORDER.length];
+    syncLightEdgeBoostUI();
+    logEvent(`Rand-/Licht-Schutz umgestellt auf: ${LIGHT_BOOST_LABELS[state.lightBoostMode]}.`);
+  });
+}
+if (DOM.btnMagnetToggle) {
+  DOM.btnMagnetToggle.addEventListener("click", () => {
+    state.magnetEnabled = !state.magnetEnabled;
+    syncMagnetUI();
+    logEvent(`Kachel-Magnetismus ${state.magnetEnabled ? "aktiviert" : "deaktiviert"}.`);
+  });
+}
+if (DOM.sliderMagnetStrength) {
+  DOM.sliderMagnetStrength.addEventListener("input", (e) => {
+    state.magnetStrength = parseInt(e.target.value, 10) / 100;
+    syncMagnetUI();
+  });
+}
+if (DOM.btnPreBlinkToggle) {
+  DOM.btnPreBlinkToggle.addEventListener("click", () => {
+    state.preBlinkLockEnabled = !state.preBlinkLockEnabled;
+    state.preBlinkFrozen = false;
+    syncPreBlinkUI();
+    logEvent(`Blinzel-Freeze (Pre-Blink-Lock) ${state.preBlinkLockEnabled ? "aktiviert" : "deaktiviert"}.`);
+  });
+}
+if (DOM.btnDiagTrailToggle) {
+  DOM.btnDiagTrailToggle.addEventListener("click", () => {
+    state.diag.trailEnabled = !state.diag.trailEnabled;
+    state.diag.trailBuffer = [];
+    DOM.btnDiagTrailToggle.textContent = state.diag.trailEnabled ? "Cursor-Spur: AN" : "Cursor-Spur: AUS";
+    DOM.btnDiagTrailToggle.classList.toggle("active-toggle", state.diag.trailEnabled);
+    if (!state.diag.trailEnabled && DOM.diagTrailCanvas) DOM.diagTrailCanvas.classList.remove("visible");
+  });
+}
+if (DOM.btnRecToggle) DOM.btnRecToggle.addEventListener("click", () => toggleSeriesRecording());
+if (DOM.btnExportSeries) DOM.btnExportSeries.addEventListener("click", exportTimeSeriesJson);
 DOM.btnHighpassToggle.addEventListener("click", (e) => {
   state.highpassEnabled = !state.highpassEnabled;
   state.highpassOffsetX = 0; state.highpassOffsetY = 0; state.highpassHoldReason = "";
@@ -4376,8 +5302,74 @@ DOM.sliderBlinkWindow.addEventListener("input", (e) => { state.blinkWindowMs = p
 if (DOM.quickDyspneaIcon) DOM.quickDyspneaIcon.innerHTML = ICONS.lungs;
 initLangControls();
 syncConfirmTriggerUI();
+syncTrackingModeUI(); syncLightEdgeBoostUI(); syncMagnetUI(); syncPreBlinkUI(); syncDiagRecUI();
 syncAudioModeUI(); syncSensitivityUI(); syncControlModeUI(); syncDelegateButton(); syncMeshButton(); syncPatientViewButton(); syncNightSoftButton(); syncPainScaleUI(); syncCompactAndDrawerUI();
 setLanguage(state.lang, true); registerOfflineServiceWorker(); populateCameraList(); initMediaPipeFaceLandmarker();
+
+/* Prototyp-Diagnose-Schnittstelle (100 % RAM-only, nur für Live-Auswertung & synthetische Prüfstände) */
+window.__ICU_DIAG__ = {
+  getVersion: () => APP_META.version,
+  getSnapshot: () => ({
+    version: APP_META.version,
+    controlMode: state.controlMode,
+    poseMode: state.poseMode,
+    trackingSource: state.trackingSource,
+    faceQualityScore: state.faceQualityScore,
+    edgeWarning: state.edgeWarning,
+    lightBoostActive: state.lightBoostActive,
+    magnetEnabled: state.magnetEnabled,
+    magnetStrength: state.magnetStrength,
+    preBlinkFrozen: state.preBlinkFrozen,
+    rawGazeX: Math.round(state.rawGazeX),
+    rawGazeY: Math.round(state.rawGazeY),
+    gazeX: Math.round(state.gazeX),
+    gazeY: Math.round(state.gazeY),
+    hoveredLabel: state.hoveredEl ? (state.hoveredEl.dataset.label || state.hoveredEl.id) : null,
+    rmsJitterPx: Number(state.diag.rmsJitterPx.toFixed(2)),
+    overshoots: state.diag.overshoots,
+    blinkSlipsPrevented: state.diag.blinkSlipsPrevented,
+    recordedSamples: state.recorder.samples.length,
+    tileCount: document.querySelectorAll("#dynamicCommGrid .comm-tile").length
+  }),
+  startRecording: () => toggleSeriesRecording(true),
+  stopRecording: () => toggleSeriesRecording(false),
+  getTimeSeriesPayload: () => buildTimeSeriesPayload(),
+  injectSyntheticPose: ({ yawDeg = 0, pitchDeg = 0, rollDeg = 0, blinkL = 0, blinkR = 0, browUp = 0, centerX = 0.5, centerY = 0.5, luma = 135, dtMs = 33 } = {}) => {
+    const y = (-yawDeg * Math.PI) / 180;
+    const p = (pitchDeg * Math.PI) / 180;
+    const r = (rollDeg * Math.PI) / 180;
+    const cy = Math.cos(y), sy = Math.sin(y), cp = Math.cos(p), sp = Math.sin(p), cr = Math.cos(r), sr = Math.sin(r);
+    /* R = Ry(y) * Rx(p) * Rz(r) */
+    const r00 = cy * cr + sy * sp * sr, r01 = -cy * sr + sy * sp * cr, r02 = sy * cp;
+    const r10 = cp * sr, r11 = cp * cr, r12 = -sp;
+    const r20 = -sy * cr + cy * sp * sr, r21 = sy * sr + cy * sp * cr, r22 = cy * cp;
+    const fakeLm = new Array(468);
+    for (let i = 0; i < 468; i++) fakeLm[i] = { x: 1 - centerX, y: centerY, z: 0 };
+    const cxRaw = 1 - centerX;
+    fakeLm[6] = { x: cxRaw, y: centerY - 0.015, z: -0.02 };
+    fakeLm[197] = { x: cxRaw, y: centerY + 0.005, z: -0.025 };
+    fakeLm[133] = { x: cxRaw - 0.04, y: centerY - 0.015, z: 0 };
+    fakeLm[362] = { x: cxRaw + 0.04, y: centerY - 0.015, z: 0 };
+    state.meanLuma = luma; state.lumaStd = luma < 80 ? 22 : 48;
+    const now = performance.now() + dtMs;
+    processMediaPipeResults({
+      faceLandmarks: [fakeLm],
+      faceBlendshapes: [{ categories: [
+        { categoryName: "eyeBlinkLeft", score: blinkL },
+        { categoryName: "eyeBlinkRight", score: blinkR },
+        { categoryName: "browInnerUp", score: browUp }
+      ]}],
+      facialTransformationMatrixes: [{ rows: 4, columns: 4, data: [
+        r00, r01, r02, 0,
+        r10, r11, r12, 0,
+        r20, r21, r22, -45,
+        0, 0, 0, 1
+      ]}]
+    }, now, 0, 14.2);
+    updateCursorAndDwell(now + 16);
+    return window.__ICU_DIAG__.getSnapshot();
+  }
+};
 </script>
 </body>
 </html>
