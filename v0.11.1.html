@@ -1,0 +1,3206 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<!--
+ICU-Speak Pro – v0.11.1 (Basis: v0.11.0 / ICU-App_v0.11.0_2026-12-18.html)
+Stand: 2026-12-18
+Modus: Patienten-Kommunikation (Offline-First / Intermittierender Zimmer-Einsatz)
+Anwendungsplanung: Temporärer/intermittierender Einsatz durch Pflegekraft im Zimmer (z. B. kurzes Smartphone-Gespräch); kein dauerhaftes Unattended-Monitoring und keine externe Alarmierung.
+Letzte Änderung (v0.11.1 – Abnahme-Feinschliff: Modal-Tracking-Sperre, Smartphone-Direktstart, Kopf-Rückgängig & Clean-Mode-Reduktion):
+- [PFL-07] Offene Modale (10s-Einweisungskarte, Pflege-Schublade, Reset-Dialog) pausieren Kopf-Navigation, Dwell und 2×-Blinzeln auf dem Kachelfeld automatisch, sodass keine Fehlauslösungen im Hintergrund entstehen.
+- [PFL-09] Smartphone-Direktstart in der sauberen Patienten-Ansicht (Standard auf Mobilgeräten aktiv); Wechsel in die Voll-/Debug-Ansicht bleibt jederzeit mit 2 Tipps über „Pflege -> Voll-/Debug-Ansicht“ erreichbar.
+- [PAT-07] Rückgängig-Button im Bestätigungs-Overlay vollständig per Kopfsteuerung (Freier Fokus & Schritt-Modus) und 2×-Blinzeln erreichbar; während das Overlay offen ist, sind Hintergrund-Kacheln gesperrt und das Overlay bleibt bei aktiver Kamera ca. 3,2 s sichtbar.
+- [PAT-08] Deutsche Untermenü-Textleiste (inkl. doppeltem „← Hauptmenü“-Button) wird in der Patienten-Ansicht ausgeblendet und im 3-Schritt-Schmerz-Flow auf rein visuelle Fortschrittspunkte reduziert; oberer Luftnot-Streifen wird im Untermenü „Atmung & Tubus“ ausgeblendet (keine Doppelung).
+- Alle geschützten Kernfunktionen aus v0.11.0 (3-Schritt-Schmerz-Flow, Zero-Text-Icons, Bestätigungs- & TTS-Overlay, Hochpass-Blinzel-Schutz, Live-TTS Standard, Datenschutz-Reset-Overlay, Kompakte 1-Zeilen-Leiste, Pflege-Schublade, 1-Tap-Pause, 1-Schritt-Luftnot, 3 Triage-Paare, 10s-Demo, Wake-Lock, 4-Punkte-2D-Tracking, Occlusion-Backup & Nacht-Sanftmodus) bleiben unverändert erhalten.
+-->
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ICU-Speak Pro v0.11.1 – MediaPipe Face Landmarker</title>
+<style>
+:root {
+  --bg-primary: #0B0F17;
+  --bg-surface: #141B29;
+  --bg-surface-elevated: #1C2638;
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --accent-gaze: #FACC15;
+  --accent-gaze-glow: rgba(250, 204, 21, 0.35);
+  --accent-ok: #22C55E;
+  --accent-warn: #F59E0B;
+  --accent-danger: #EF4444;
+  --accent-info: #38BDF8;
+  --border-subtle: #27354F;
+  --radius-lg: 16px;
+  --radius-md: 12px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* === NACHTDIENST-SANFTMODUS (4d) === */
+body.night-soft-mode {
+  --bg-primary: #070504;
+  --bg-surface: #110C09;
+  --bg-surface-elevated: #1A130F;
+  --text-primary: #E7D5C0;
+  --text-secondary: #A68E74;
+  --accent-gaze: #D97706;
+  --accent-gaze-glow: rgba(217, 119, 6, 0.28);
+  --accent-ok: #65A30D;
+  --accent-warn: #B45309;
+  --accent-danger: #B91C1C;
+  --accent-info: #C28E5C;
+  --border-subtle: #2E2219;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+
+body {
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* === REORIENTIERUNGS-KOPFZEILE (5) === */
+.reorientation-bar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  background: var(--bg-surface-elevated); border-bottom: 1px solid var(--border-subtle);
+  padding: 6px 16px; font-size: 0.85rem; color: var(--text-primary);
+}
+.reorient-time { font-weight: 700; color: var(--accent-info); font-variant-numeric: tabular-nums; }
+.reorient-msg { color: var(--text-secondary); font-weight: 500; }
+
+/* === PFL-03 & PAT-04: KOMPAKTE 1-ZEILEN-STEUERLEISTE IN DER PATIENTEN-ANSICHT === */
+.patient-compact-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  position: sticky;
+  top: 0;
+  z-index: 120;
+}
+body.patient-clean-mode .patient-compact-bar { display: grid; grid-template-columns: repeat(4, 1fr); }
+.compact-btn {
+  min-height: 48px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  border: 2px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+}
+.compact-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.compact-btn.is-active { border-color: var(--accent-ok); background: rgba(34, 197, 94, 0.18); color: #86EFAC; }
+.compact-btn.is-paused { border-color: var(--accent-warn); background: rgba(245, 158, 11, 0.24); color: #FDE68A; }
+.compact-btn.is-warn { border-color: var(--accent-warn); background: rgba(245, 158, 11, 0.16); color: #FDE68A; }
+.compact-status-dot {
+  width: 11px; height: 11px; border-radius: 50%; background: var(--accent-ok); flex-shrink: 0;
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.65);
+}
+.compact-status-dot.state-wait { background: var(--accent-warn); box-shadow: 0 0 6px rgba(245, 158, 11, 0.65); }
+.compact-status-dot.state-move { background: var(--accent-gaze); box-shadow: 0 0 6px rgba(250, 204, 21, 0.65); }
+
+/* === PFL-03: HAND-HOLDING / EINGABE-PAUSE BANNER === */
+.manual-pause-banner {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-md);
+  background: rgba(245, 158, 11, 0.20);
+  border: 2px solid var(--accent-warn);
+  color: #FEF3C7;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.manual-pause-banner.visible { display: flex; }
+body.manual-paused #dynamicCommGrid,
+body.manual-paused #btnQuickDyspnea { opacity: 0.45; filter: saturate(0.6); }
+
+/* === PAT-04: 1-SCHRITT-NOTFALLZUGANG LUFTNOT === */
+.quick-dyspnea-btn {
+  width: 100%;
+  min-height: 54px;
+  margin-bottom: 10px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  border: 3px solid rgba(239, 68, 68, 0.78);
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 1.08rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.quick-dyspnea-btn svg { width: 32px; height: 32px; fill: none; stroke: var(--accent-danger); stroke-width: 2.7; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.quick-dyspnea-btn.gaze-hover {
+  border-color: var(--accent-gaze) !important;
+  background: rgba(239, 68, 68, 0.28) !important;
+  box-shadow: 0 0 0 4px var(--accent-gaze-glow);
+  transform: scale(1.01);
+}
+.quick-dyspnea-btn.gaze-triggered {
+  border-color: var(--accent-ok) !important;
+  background: rgba(34, 197, 94, 0.28) !important;
+}
+
+/* === PFL-03: PFLEGE-MENÜ-SCHUBLADE (DRAWER MODAL) === */
+.drawer-backdrop {
+  position: fixed; inset: 0; background: rgba(5, 8, 13, 0.80);
+  display: none; align-items: flex-end; justify-content: center; padding: 12px; z-index: 1800;
+}
+.drawer-backdrop.open { display: flex; }
+.drawer-sheet {
+  width: 100%; max-width: 520px; background: var(--bg-surface);
+  border: 2px solid var(--border-subtle); border-radius: 20px;
+  padding: 16px; display: flex; flex-direction: column; gap: 10px;
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.65);
+  max-height: 90vh; overflow-y: auto;
+}
+.drawer-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle);
+}
+.drawer-header h3 { font-size: 1.05rem; font-weight: 800; color: var(--text-primary); }
+.drawer-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.drawer-grid button { min-height: 52px; font-size: 0.86rem; font-weight: 700; text-align: left; padding: 8px 12px; }
+.drawer-meta { font-size: 0.76rem; color: var(--text-secondary); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+/* === PFL-06: NONVERBALE 10-SEKUNDEN-EINWEISUNGSKARTE === */
+.onboarding-backdrop {
+  position: fixed; inset: 0; background: rgba(5, 8, 13, 0.88);
+  display: none; align-items: center; justify-content: center; padding: 14px; z-index: 1900;
+}
+.onboarding-backdrop.open { display: flex; }
+.onboarding-card {
+  width: 100%; max-width: 540px; background: var(--bg-surface);
+  border: 3px solid var(--accent-info); border-radius: 22px;
+  padding: 20px 16px; display: flex; flex-direction: column; gap: 16px;
+  box-shadow: 0 22px 58px rgba(0, 0, 0, 0.72);
+}
+.onboarding-steps {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+}
+.onboarding-step {
+  background: var(--bg-surface-elevated); border: 2px solid var(--border-subtle);
+  border-radius: 16px; padding: 14px 8px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 10px;
+}
+.onboarding-step-num {
+  width: 28px; height: 28px; border-radius: 50%;
+  background: rgba(56, 189, 248, 0.22); color: var(--accent-info);
+  font-weight: 800; font-size: 0.9rem; display: inline-flex; align-items: center; justify-content: center;
+}
+.onboarding-step svg {
+  width: 54px; height: 54px; fill: none; stroke: var(--text-primary);
+  stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
+}
+.onboarding-step.step-blink svg { stroke: var(--accent-gaze); }
+.onboarding-step.step-done svg { stroke: var(--accent-ok); }
+.onboarding-blink-dots { display: inline-flex; gap: 8px; }
+.onboarding-blink-dots span { width: 14px; height: 14px; border-radius: 50%; background: var(--accent-gaze); }
+.onboarding-touch-alt {
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+  padding: 10px 14px; border-radius: 14px;
+  background: rgba(34, 197, 94, 0.12); border: 2px dashed rgba(34, 197, 94, 0.55);
+  color: #86EFAC; font-weight: 700;
+}
+.onboarding-touch-alt svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.onboarding-close-btn {
+  width: 100%; min-height: 58px; border-radius: 14px;
+  background: var(--accent-ok); border-color: var(--accent-ok); color: #0B0F17;
+  font-size: 1.15rem; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+}
+.onboarding-close-btn svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* === BLINK FEEDBACK OVERLAY & TILE STATES (PAT-03: MIT AUGE-SYMBOL) === */
+.blink-hud {
+  position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 12px;
+  padding: 10px 18px; border-radius: 999px;
+  background: rgba(15, 22, 35, 0.96); border: 2px solid var(--border-subtle);
+  z-index: 1650; opacity: 0; pointer-events: none;
+  transition: opacity 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.blink-hud.is-visible { opacity: 1; }
+.blink-hud.state-one { border-color: var(--accent-gaze); box-shadow: 0 0 18px var(--accent-gaze-glow); }
+.blink-hud.state-confirmed { border-color: var(--accent-ok); background: rgba(20, 48, 34, 0.96); transform: translateX(-50%) scale(1.04); }
+.blink-eye-icon { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; color: var(--accent-gaze); flex-shrink: 0; }
+.blink-hud.state-confirmed .blink-eye-icon { color: var(--accent-ok); }
+.blink-eye-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.blink-dots { display: flex; gap: 8px; }
+.blink-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--text-secondary); background: transparent; transition: background 0.12s ease, border-color 0.12s ease, transform 0.12s ease; }
+.blink-dot.filled { background: var(--accent-gaze); border-color: var(--accent-gaze); transform: scale(1.12); }
+.blink-dot.confirmed { background: var(--accent-ok); border-color: var(--accent-ok); }
+.blink-timer-track { width: 90px; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+.blink-timer-fill { width: 100%; height: 100%; background: var(--accent-gaze); transform-origin: left center; transform: scaleX(0); }
+.blink-step-1 { outline: 4px solid var(--accent-gaze); box-shadow: 0 0 24px var(--accent-gaze-glow); }
+.blink-confirmed { outline: 5px solid var(--accent-ok); background: rgba(34, 197, 94, 0.25) !important; box-shadow: 0 0 28px rgba(34, 197, 94, 0.5); }
+
+/* === PAT-03 & PAT-07: SPRACHFREIES BESTÄTIGUNGS- & TTS-OVERLAY MIT KOPFSTEUERUNG === */
+.confirm-overlay {
+  position: fixed; inset: 0; background: rgba(7, 11, 18, 0.78);
+  display: none; align-items: center; justify-content: center; padding: 16px; z-index: 1500;
+}
+.confirm-overlay.open { display: flex; }
+.confirm-card {
+  width: 100%; max-width: 440px; background: var(--bg-surface);
+  border: 3px solid var(--accent-ok); border-radius: 22px;
+  padding: 22px 20px; display: flex; flex-direction: column; align-items: center; gap: 16px;
+  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.65), 0 0 36px rgba(34, 197, 94, 0.25);
+  text-align: center;
+}
+.confirm-visual-row { display: flex; align-items: center; justify-content: center; gap: 18px; width: 100%; }
+.confirm-main-icon {
+  width: 84px; height: 84px; border-radius: 20px;
+  background: rgba(34, 197, 94, 0.14); border: 2px solid var(--accent-ok);
+  display: flex; align-items: center; justify-content: center; color: var(--text-primary);
+}
+.confirm-main-icon svg { width: 54px; height: 54px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.confirm-status-badges { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.confirm-check-pill {
+  width: 48px; height: 48px; border-radius: 50%;
+  background: var(--accent-ok); color: #0B0F17;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.confirm-check-pill svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.confirm-tts-pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 6px 12px; border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18); border: 1.5px solid var(--accent-info); color: var(--accent-info);
+}
+.confirm-tts-pill.is-muted { background: rgba(148, 163, 184, 0.14); border-color: var(--text-secondary); color: var(--text-secondary); }
+.confirm-tts-pill svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.tts-wave { animation: ttsPulse 0.9s ease-in-out infinite; transform-origin: center; }
+.confirm-tts-pill.is-muted .tts-wave { animation: none; opacity: 0.35; }
+@keyframes ttsPulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.92); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+.confirm-label-text { font-size: 1.25rem; font-weight: 800; color: var(--text-primary); line-height: 1.25; }
+.confirm-undo-btn {
+  width: 100%; min-height: 62px; border-radius: 14px;
+  border: 3px solid rgba(239, 68, 68, 0.78); background: rgba(239, 68, 68, 0.16); color: #FCA5A5;
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  font-size: 1.05rem; font-weight: 800; cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.confirm-undo-btn svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.confirm-undo-btn.gaze-hover {
+  border-color: var(--accent-gaze) !important;
+  background: rgba(239, 68, 68, 0.30) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 0 0 4px var(--accent-gaze-glow);
+  transform: scale(1.02);
+}
+
+header {
+  background: var(--bg-surface); border-bottom: 1px solid var(--border-subtle);
+  padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; z-index: 50;
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-badge {
+  background: rgba(56, 189, 248, 0.15); color: var(--accent-info); border: 1px solid var(--accent-info);
+  padding: 3px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.brand h1 { font-size: 1.05rem; font-weight: 700; }
+.controls-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+select, button {
+  font-family: var(--font-sans); font-size: 0.84rem; border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle); background: var(--bg-surface-elevated); color: var(--text-primary);
+  padding: 7px 11px; min-height: 48px; cursor: pointer; transition: all 0.15s ease;
+}
+select:focus, button:focus { outline: 2px solid var(--accent-gaze); outline-offset: 2px; }
+button:hover { border-color: var(--accent-info); filter: brightness(1.1); }
+button.primary { background: var(--accent-gaze); color: #0B0F17; font-weight: 700; border-color: var(--accent-gaze); }
+button.active-toggle { border-color: var(--accent-ok); background: rgba(34, 197, 94, 0.16); color: #86EFAC; font-weight: 600; }
+button.info-toggle { border-color: var(--accent-info); background: rgba(56, 189, 248, 0.18); color: #7DD3FC; font-weight: 700; }
+button.warn-toggle { border-color: var(--accent-warn); background: rgba(245, 158, 11, 0.18); color: #FDE68A; font-weight: 700; }
+button.danger-btn { border-color: rgba(239, 68, 68, 0.6); background: rgba(239, 68, 68, 0.14); color: #FCA5A5; font-weight: 600; }
+
+.status-bar {
+  background: var(--bg-primary); border-bottom: 1px solid var(--border-subtle);
+  padding: 6px 16px; font-size: 0.8rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; color: var(--text-secondary);
+}
+.status-indicator { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text-primary); }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent-warn); display: inline-block; }
+.dot.live { background: var(--accent-ok); box-shadow: 0 0 8px var(--accent-ok); }
+.dot.error { background: var(--accent-danger); box-shadow: 0 0 8px var(--accent-danger); }
+.dot.paused { background: var(--accent-warn); box-shadow: 0 0 8px var(--accent-warn); }
+
+main {
+  flex: 1; display: grid; grid-template-columns: 1fr 440px; gap: 16px;
+  padding: 14px 16px; max-width: 1700px; width: 100%; margin: 0 auto;
+}
+@media (max-width: 1100px) { main { grid-template-columns: 1fr; padding: 10px; gap: 12px; } }
+
+.workspace-left { display: flex; flex-direction: column; gap: 14px; }
+.section-card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 14px; }
+.section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; flex-wrap: wrap; }
+.section-header h2 { font-size: 0.98rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px; }
+.pill-dryrun { background: rgba(56, 189, 248, 0.15); color: var(--accent-info); border: 1px solid rgba(56, 189, 248, 0.4); padding: 4px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; }
+.pill-dryrun.is-muted { background: rgba(245, 158, 11, 0.16); color: #FDE68A; border-color: rgba(245, 158, 11, 0.55); }
+
+.camera-alert-banner {
+  display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+  padding: 10px 12px; border-radius: var(--radius-md); margin-bottom: 10px;
+  background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.55);
+  color: var(--text-primary); font-size: 0.85rem; font-weight: 600;
+}
+.camera-alert-banner.visible { display: flex; }
+
+.occlusion-badge {
+  display: none; padding: 8px 12px; border-radius: var(--radius-md); margin-bottom: 10px;
+  background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.5);
+  color: var(--text-primary); font-size: 0.84rem; font-weight: 600; align-items: center; gap: 8px;
+}
+.occlusion-badge.visible { display: flex; }
+
+.triage-bar {
+  display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  background: rgba(239, 68, 68, 0.10); border: 1px solid rgba(239, 68, 68, 0.45);
+  border-radius: var(--radius-md); padding: 8px 12px; margin-bottom: 10px;
+}
+.triage-bar.open { display: flex; }
+
+.quick-neutral-bar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  background: rgba(20, 27, 41, 0.72); border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md); padding: 7px 12px; margin-bottom: 10px;
+}
+.neutral-status-group { display: inline-flex; align-items: center; gap: 10px; font-size: 0.84rem; font-weight: 600; }
+.neutral-ring-btn {
+  position: relative; width: 44px; height: 44px; min-height: 44px; padding: 0;
+  border-radius: 50%; border: 2px solid var(--accent-ok);
+  background: rgba(34, 197, 94, 0.14);
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; cursor: pointer;
+}
+.neutral-ring-btn.state-wait { border-color: var(--accent-warn); background: rgba(245, 158, 11, 0.18); }
+.neutral-ring-btn.state-move { border-color: var(--accent-gaze); background: rgba(250, 204, 21, 0.14); }
+.neutral-ring-btn.flash-zero { border-color: var(--accent-ok); background: rgba(34, 197, 94, 0.42); transform: scale(1.08); }
+.neutral-cross-zone { width: 20px; height: 20px; border-radius: 50%; border: 1px dashed rgba(248, 250, 252, 0.35); position: relative; pointer-events: none; }
+.neutral-live-dot {
+  position: absolute; top: 50%; left: 50%; width: 8px; height: 8px;
+  margin-left: -4px; margin-top: -4px; border-radius: 50%;
+  background: var(--accent-ok); transform: translate3d(0px, 0px, 0); transition: background-color 0.12s ease; pointer-events: none;
+}
+.neutral-ring-btn.state-wait .neutral-live-dot { background: var(--accent-warn); }
+.neutral-ring-btn.state-move .neutral-live-dot { background: var(--accent-gaze); }
+.neutral-label-wrap { display: flex; flex-direction: column; gap: 1px; }
+.neutral-label-main { font-size: 0.84rem; font-weight: 700; color: var(--text-primary); }
+.neutral-label-sub { font-size: 0.72rem; color: var(--text-secondary); font-weight: 500; }
+.btn-instant-zero {
+  min-height: 48px; padding: 6px 14px; font-size: 0.85rem; font-weight: 700;
+  border-color: var(--accent-info); background: rgba(56, 189, 248, 0.18); color: #E0F2FE;
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.btn-instant-zero svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.btn-instant-zero.just-zeroed { border-color: var(--accent-ok); background: rgba(34, 197, 94, 0.28); color: #DCFCE7; }
+
+.step-hud-bar {
+  display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+  background: rgba(56, 189, 248, 0.10); border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: var(--radius-md); padding: 8px 12px; margin-bottom: 10px;
+}
+.step-hud-bar.visible { display: flex; }
+.step-hud-status { font-size: 0.86rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.step-status-pill {
+  padding: 3px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 700;
+  background: rgba(34, 197, 94, 0.20); color: #86EFAC; border: 1px solid rgba(34, 197, 94, 0.55);
+}
+.step-status-pill.wait-center { background: rgba(245, 158, 11, 0.20); color: #FDE68A; border-color: rgba(245, 158, 11, 0.6); }
+.step-arrows { display: inline-flex; align-items: center; gap: 6px; }
+.step-arrow {
+  width: 34px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 1rem; font-weight: 800; color: var(--text-secondary);
+  background: var(--bg-surface-elevated); border: 1px solid var(--border-subtle);
+}
+.step-arrow.active-dir { border-color: var(--accent-gaze); color: var(--accent-gaze); background: rgba(250, 204, 21, 0.18); }
+.step-arrow.fired-dir { border-color: var(--accent-ok); color: #86EFAC; background: rgba(34, 197, 94, 0.25); }
+
+.submenu-bar {
+  display: none; align-items: center; justify-content: space-between; gap: 10px;
+  background: rgba(56, 189, 248, 0.10); border: 1px solid rgba(56, 189, 248, 0.4);
+  border-radius: var(--radius-md); padding: 8px 12px; margin-bottom: 10px;
+}
+.submenu-bar.open { display: flex; }
+.submenu-title { font-size: 1rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pain-step-dots { display: inline-flex; align-items: center; gap: 6px; }
+.pain-step-dot { width: 10px; height: 10px; border-radius: 50%; background: rgba(148, 163, 184, 0.35); border: 1px solid var(--border-subtle); }
+.pain-step-dot.active { background: var(--accent-warn); border-color: var(--accent-warn); transform: scale(1.15); }
+.pain-step-dot.done { background: var(--accent-ok); border-color: var(--accent-ok); }
+
+.pain-scale-panel {
+  display: none; flex-direction: column; gap: 8px; margin-bottom: 12px;
+  padding: 10px 12px; border-radius: var(--radius-md);
+  background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.4);
+}
+.pain-scale-panel.open { display: flex; }
+body.patient-clean-mode .pain-scale-panel { display: none !important; }
+.pain-scale-title { font-size: 0.84rem; font-weight: 700; color: var(--text-primary); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+.nrs-row { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; }
+@media (max-width: 680px) { .nrs-row { grid-template-columns: repeat(6, 1fr); } }
+.nrs-btn { min-height: 44px; padding: 4px; font-weight: 700; font-size: 0.9rem; border: 2px solid var(--border-subtle); background: var(--bg-surface-elevated); color: var(--text-primary); }
+.nrs-btn.selected { border-color: var(--accent-warn); background: rgba(245, 158, 11, 0.28); color: #fff; }
+.pain-char-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.pain-char-btn { min-height: 44px; padding: 6px 12px; font-size: 0.84rem; }
+.pain-char-btn.selected { border-color: var(--accent-danger); background: rgba(239, 68, 68, 0.25); color: #fff; }
+
+.patient-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 680px) { .patient-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; } }
+.patient-grid.triage-grid { grid-template-columns: repeat(2, 1fr) !important; gap: 16px; }
+.patient-grid.triage-grid .comm-tile { min-height: 220px; }
+.patient-grid.triage-grid .comm-tile .label { font-size: 2rem; }
+.patient-grid.triage-grid .comm-tile svg { width: 68px; height: 68px; }
+
+.comm-tile {
+  background: var(--bg-surface-elevated); border: 3px solid var(--border-subtle); border-radius: var(--radius-lg);
+  padding: 18px 12px; min-height: 132px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; text-align: center; position: relative; cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+@media (max-width: 680px) { .comm-tile { min-height: 122px; padding: 14px 8px; } }
+.comm-tile svg { width: 48px; height: 48px; fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.comm-tile .label { font-size: 1.12rem; font-weight: 700; line-height: 1.2; color: var(--text-primary); }
+.comm-tile .sub-num {
+  font-size: 0.92rem; font-weight: 800; padding: 2px 10px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10); color: var(--text-primary); letter-spacing: 0.03em;
+}
+
+.comm-tile.tone-danger { border-color: rgba(239, 68, 68, 0.55); background: rgba(239, 68, 68, 0.08); }
+.comm-tile.tone-danger svg { stroke: var(--accent-danger); }
+.comm-tile.tone-warn { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.08); }
+.comm-tile.tone-warn svg { stroke: var(--accent-warn); }
+.comm-tile.tone-info { border-color: rgba(56, 189, 248, 0.55); background: rgba(56, 189, 248, 0.08); }
+.comm-tile.tone-info svg { stroke: var(--accent-info); }
+.comm-tile.tone-ok { border-color: rgba(34, 197, 94, 0.55); background: rgba(34, 197, 94, 0.08); }
+.comm-tile.tone-ok svg { stroke: var(--accent-ok); }
+.comm-tile.tone-neutral { border-color: rgba(148, 163, 184, 0.45); background: rgba(148, 163, 184, 0.06); }
+.comm-tile.tone-neutral svg { stroke: var(--text-primary); }
+
+.comm-tile.tone-pain1 { border-color: rgba(34, 197, 94, 0.72); background: rgba(34, 197, 94, 0.12); }
+.comm-tile.tone-pain1 svg { stroke: #4ADE80; }
+.comm-tile.tone-pain2 { border-color: rgba(163, 230, 53, 0.72); background: rgba(163, 230, 53, 0.11); }
+.comm-tile.tone-pain2 svg { stroke: #BEF264; }
+.comm-tile.tone-pain3 { border-color: rgba(250, 204, 21, 0.75); background: rgba(250, 204, 21, 0.12); }
+.comm-tile.tone-pain3 svg { stroke: #FACC15; }
+.comm-tile.tone-pain4 { border-color: rgba(249, 115, 22, 0.80); background: rgba(249, 115, 22, 0.14); }
+.comm-tile.tone-pain4 svg { stroke: #FB923C; }
+.comm-tile.tone-pain5 { border-color: rgba(239, 68, 68, 0.88); background: rgba(220, 38, 38, 0.20); }
+.comm-tile.tone-pain5 svg { stroke: #F87171; }
+
+.comm-tile.back-tile {
+  border: 3px dashed var(--accent-info);
+  background: linear-gradient(135deg, rgba(15, 33, 56, 0.92), rgba(30, 58, 95, 0.55));
+  box-shadow: inset 0 0 0 2px rgba(56, 189, 248, 0.22);
+}
+body.night-soft-mode .comm-tile.back-tile {
+  background: linear-gradient(135deg, rgba(38, 28, 20, 0.95), rgba(58, 42, 28, 0.65));
+}
+.comm-tile.back-tile svg { width: 58px; height: 58px; stroke: var(--accent-info); stroke-width: 3.4; }
+.comm-tile.back-tile .label { color: var(--accent-info); letter-spacing: 0.02em; }
+
+.tile-badge-sub {
+  position: absolute; top: 8px; right: 9px;
+  width: 28px; height: 28px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, 0.11); color: var(--text-primary);
+  border: 1.5px solid rgba(255, 255, 255, 0.28); pointer-events: none;
+}
+.tile-badge-sub svg { width: 16px !important; height: 16px !important; stroke: currentColor !important; stroke-width: 2.4 !important; }
+
+.comm-tile.gaze-hover {
+  border-color: var(--accent-gaze) !important;
+  border-style: solid !important;
+  background: #232F46 !important;
+  box-shadow: 0 0 0 4px var(--accent-gaze-glow);
+  transform: scale(1.02);
+}
+body.night-soft-mode .comm-tile.gaze-hover { background: #2B1F16 !important; }
+.comm-tile.occlusion-paused { border-style: dashed !important; opacity: 0.88; }
+.comm-tile.gaze-triggered { border-color: var(--accent-ok) !important; background: rgba(34, 197, 94, 0.25) !important; }
+
+.selected-banner {
+  display: none; margin-top: 12px; padding: 10px 14px; border-radius: var(--radius-md);
+  background: rgba(34, 197, 94, 0.14); border: 1px solid rgba(34, 197, 94, 0.45);
+  color: #86EFAC; font-weight: 700; font-size: 0.96rem; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+}
+.selected-banner.visible { display: flex; }
+
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(5, 8, 13, 0.82);
+  display: none; align-items: center; justify-content: center; padding: 16px; z-index: 2000;
+}
+.modal-backdrop.open { display: flex; }
+.modal-card {
+  width: 100%; max-width: 460px; background: var(--bg-surface);
+  border: 2px solid var(--accent-danger); border-radius: var(--radius-lg);
+  padding: 20px; display: flex; flex-direction: column; gap: 14px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+}
+.modal-card h3 { font-size: 1.15rem; font-weight: 800; color: var(--text-primary); }
+.modal-card p { font-size: 0.92rem; line-height: 1.45; color: var(--text-secondary); }
+.modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+.modal-actions button { min-height: 56px; font-size: 0.96rem; font-weight: 700; }
+.modal-btn-confirm { background: var(--accent-danger); border-color: var(--accent-danger); color: #FFFFFF; }
+
+.test-matrix { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.matrix-cell {
+  background: var(--bg-surface-elevated); border: 2px solid var(--border-subtle); border-radius: var(--radius-md);
+  height: 68px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 0.9rem; color: var(--text-secondary);
+}
+.matrix-cell span { font-size: 0.72rem; font-weight: 400; margin-top: 2px; }
+.matrix-cell.gaze-hover { border-color: var(--accent-gaze); color: var(--accent-gaze); background: rgba(250, 204, 21, 0.14); }
+.matrix-cell.gaze-triggered { border-color: var(--accent-ok); color: #86EFAC; background: rgba(34, 197, 94, 0.22); }
+
+.debug-panel { display: flex; flex-direction: column; gap: 12px; }
+.video-stage { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #05080D; border-radius: var(--radius-md); overflow: hidden; border: 2px solid var(--border-subtle); }
+#webcamVideo { display: none; }
+#debugCanvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+.video-overlay-hint {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 16px; text-align: center; background: rgba(11, 15, 23, 0.9); color: var(--text-secondary); font-size: 0.86rem; gap: 8px;
+}
+.canvas-toolbar { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 8px; }
+.canvas-toolbar button { font-size: 0.78rem; padding: 6px 8px; min-height: 44px; }
+
+.telemetry-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; font-family: var(--font-mono); font-size: 0.74rem; }
+.tele-item { background: var(--bg-primary); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 6px 8px; }
+.tele-item .k { color: var(--text-secondary); display: block; font-size: 0.67rem; margin-bottom: 2px; }
+.tele-item .v { color: var(--accent-info); font-weight: 700; }
+.tele-item .v.state-ok { color: var(--accent-ok); }
+
+.preset-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+.preset-row button { min-height: 42px; padding: 5px 6px; font-size: 0.75rem; font-weight: 600; }
+
+.slider-list { display: flex; flex-direction: column; gap: 6px; }
+.slider-row { display: flex; flex-direction: column; gap: 2px; font-size: 0.78rem; }
+.slider-row-top { display: flex; justify-content: space-between; color: var(--text-secondary); }
+.slider-row-top strong { color: var(--text-primary); font-family: var(--font-mono); }
+input[type="range"] { width: 100%; accent-color: var(--accent-gaze); cursor: pointer; }
+
+.event-log {
+  background: var(--bg-primary); border: 1px solid var(--border-subtle); border-radius: 8px;
+  padding: 8px 10px; font-family: var(--font-mono); font-size: 0.73rem; color: #A7F3D0;
+  min-height: 55px; max-height: 92px; overflow-y: auto; line-height: 1.4; white-space: pre-line;
+}
+
+footer.app-footer {
+  background: var(--bg-surface); border-top: 1px solid var(--border-subtle);
+  padding: 8px 16px; font-size: 0.75rem; color: var(--text-secondary); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+}
+
+#gazeCursor {
+  position: fixed; top: 0; left: 0; width: 42px; height: 42px; margin-left: -21px; margin-top: -21px;
+  border-radius: 50%; border: 3px solid var(--accent-gaze); outline: 2px solid rgba(11, 15, 23, 0.9);
+  background: rgba(250, 204, 21, 0.16);
+  pointer-events: none; z-index: 9999;
+  display: flex; align-items: center; justify-content: center;
+  transform: translate3d(50vw, 50vh, 0); will-change: transform;
+  transition: border-color 0.1s ease, opacity 0.12s ease;
+}
+#gazeCursor.cursor-hidden { opacity: 0 !important; visibility: hidden !important; }
+#gazeCursor.is-hold-locked { border-color: var(--accent-ok); background: rgba(34, 197, 94, 0.16); }
+#gazeCursor::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-gaze); }
+#gazeProgressRing { position: absolute; inset: -5px; width: 46px; height: 46px; transform: rotate(-90deg); }
+#gazeProgressCircle { fill: none; stroke: var(--accent-ok); stroke-width: 4; stroke-dasharray: 138; stroke-dashoffset: 138; stroke-linecap: round; }
+
+/* === PAT-04 & PAT-08: PATIENTEN-ANSICHT MAXIMALE KACHELFLÄCHE & CLEAN-MODE REDUKTION === */
+body.patient-clean-mode header,
+body.patient-clean-mode .reorientation-bar,
+body.patient-clean-mode .status-bar,
+body.patient-clean-mode #testMatrixSection,
+body.patient-clean-mode #debugPanel,
+body.patient-clean-mode .app-footer,
+body.patient-clean-mode .dev-only-control,
+body.patient-clean-mode #commSectionHeader,
+body.patient-clean-mode #quickNeutralBar { display: none !important; }
+
+body.patient-clean-mode .submenu-bar { display: none !important; }
+body.patient-clean-mode .submenu-bar.open.is-pain-flow {
+  display: flex !important;
+  justify-content: center;
+  padding: 5px 10px;
+  margin-bottom: 8px;
+}
+body.patient-clean-mode .submenu-bar .submenu-text-label,
+body.patient-clean-mode #btnQuickBackMain { display: none !important; }
+body.patient-clean-mode .pain-step-dot { width: 13px; height: 13px; }
+
+body.patient-clean-mode main {
+  grid-template-columns: 1fr;
+  max-width: 1280px;
+  padding: 8px 10px;
+  min-height: calc(100dvh - 66px);
+}
+body.patient-clean-mode .workspace-left { flex: 1; height: 100%; }
+body.patient-clean-mode #commCard {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  min-height: calc(100dvh - 82px);
+}
+body.patient-clean-mode #dynamicCommGrid { flex: 1; align-content: stretch; }
+body.patient-clean-mode .comm-tile { min-height: 118px; height: 100%; padding: 12px 8px; }
+body.patient-clean-mode .step-hud-bar { padding: 5px 10px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+
+<!-- PFL-03 & PAT-04: Kompakte 1-Zeilen-Steuerleiste in der Patienten-Ansicht -->
+<div id="patientCompactBar" class="patient-compact-bar" aria-label="Kompakte Pflege-Steuerung">
+  <button type="button" id="btnCompactCamPause" class="compact-btn" title="Kamera starten oder Eingabe kurz pausieren">
+    <svg id="compactCamPauseIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+    <span id="compactCamPauseLabel">Kamera</span>
+  </button>
+  <button type="button" id="btnCompactZero" class="compact-btn" title="Aktuelle Kopfposition sofort als Mitte setzen">
+    <span id="compactStatusDot" class="compact-status-dot" aria-hidden="true"></span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+    <span>Mitte</span>
+  </button>
+  <button type="button" id="btnCompactTriage" class="compact-btn is-warn" title="2-Kachel-Notfall-Triage umschalten">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7.5" height="16" rx="2"/><rect x="13.5" y="4" width="7.5" height="16" rx="2"/></svg>
+    <span id="compactTriageLabel">Triage</span>
+  </button>
+  <button type="button" id="btnCompactDrawer" class="compact-btn" title="Pflege-Menü öffnen (Ton, Nachtmodus, Demo, Reset)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    <span>Pflege</span>
+  </button>
+</div>
+
+<!-- PFL-03: Pflege-Menü-Schublade -->
+<div id="careDrawerModal" class="drawer-backdrop" role="dialog" aria-modal="true" aria-labelledby="careDrawerTitle">
+  <div class="drawer-sheet">
+    <div class="drawer-header">
+      <h3 id="careDrawerTitle">Pflege-Steuerung (Zimmer-Einsatz)</h3>
+      <button type="button" id="btnCloseCareDrawer" style="min-height:48px; padding:6px 14px; font-weight:700;">Schließen</button>
+    </div>
+    <div class="drawer-meta">
+      <span id="drawerWakeLockStatus">Display-Wachschutz: Bereit</span>
+      <span id="drawerOrientStatus">Ausrichtung: Frei</span>
+    </div>
+    <div class="drawer-grid">
+      <button type="button" id="btnDrawerCamToggle">Kamera starten</button>
+      <button type="button" id="btnDrawerPauseToggle">Eingabe pausieren</button>
+      <button type="button" id="btnDrawerModeToggle">Steuerung: Freier Fokus</button>
+      <button type="button" id="btnDrawerAudioToggle" class="active-toggle">Ton / TTS: AN</button>
+      <button type="button" id="btnDrawerReadLastThree">Letzte 3 vorlesen</button>
+      <button type="button" id="btnDrawerNightToggle">Nacht-Sanftmodus</button>
+      <button type="button" id="btnDrawerOnboarding" class="info-toggle">10s-Demo zeigen</button>
+      <button type="button" id="btnDrawerOrientLock">Ausrichtung sperren</button>
+      <button type="button" id="btnDrawerExitClean">Voll-/Debug-Ansicht</button>
+      <button type="button" id="btnDrawerReset" class="danger-btn">Patientenwechsel-Reset</button>
+    </div>
+  </div>
+</div>
+
+<!-- PFL-06: Nonverbale 10-Sekunden-Einweisungskarte -->
+<div id="onboardingModal" class="onboarding-backdrop" role="dialog" aria-modal="true" aria-label="Sprachfreie 10-Sekunden-Einweisung">
+  <div class="onboarding-card">
+    <div class="onboarding-steps">
+      <div class="onboarding-step">
+        <span class="onboarding-step-num">1</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="11" r="4.5"/>
+          <path d="M7 20c0-2.5 2.2-4 5-4s5 1.5 5 4"/>
+          <path d="M2 11h3.5M4 9l-2 2 2 2"/>
+          <path d="M22 11h-3.5M20 9l2 2-2 2"/>
+          <path d="M12 2v3M10 4l2-2 2 2"/>
+        </svg>
+      </div>
+      <div class="onboarding-step step-blink">
+        <span class="onboarding-step-num">2</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/>
+          <path d="M4 12c2.5 2.4 5.2 3.2 8 3.2s5.5-.8 8-3.2"/>
+          <path d="M9 17.2l-1 2.3M12 18v2.5M15 17.2l1 2.3"/>
+        </svg>
+        <div class="onboarding-blink-dots" aria-hidden="true"><span></span><span></span></div>
+      </div>
+      <div class="onboarding-step step-done">
+        <span class="onboarding-step-num">3</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M8 12.5l2.8 2.8L16.5 9.5"/>
+        </svg>
+      </div>
+    </div>
+    <div class="onboarding-touch-alt" aria-hidden="true">
+      <svg viewBox="0 0 24 24">
+        <path d="M12 11V4.5a1.5 1.5 0 0 1 3 0V11"/>
+        <path d="M15 9.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-1.5a5 5 0 0 1-4.5-2.8L4.2 13a1.4 1.4 0 0 1 2.3-1.5L9 13.8V11"/>
+        <circle cx="13.5" cy="3" r="1" fill="currentColor" stroke="none"/>
+      </svg>
+      <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/></svg>
+    </div>
+    <button type="button" id="btnCloseOnboarding" class="onboarding-close-btn" aria-label="Einweisung schließen">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>
+      <span>OK</span>
+    </button>
+  </div>
+</div>
+
+<div class="reorientation-bar" id="reorientationBar" aria-label="Orientierung">
+  <span class="reorient-time" id="reorientTime">--:-- • Lade Uhrzeit...</span>
+  <span class="reorient-msg">Sie sind auf der Intensivstation – Sie sind in Sicherheit.</span>
+</div>
+
+<div id="blinkHud" class="blink-hud" aria-live="polite" aria-hidden="true">
+  <span id="blinkEyeIcon" class="blink-eye-icon" aria-hidden="true"></span>
+  <div class="blink-dots">
+    <span id="blinkDot1" class="blink-dot"></span>
+    <span id="blinkDot2" class="blink-dot"></span>
+  </div>
+  <div class="blink-timer-track"><div id="blinkTimerFill" class="blink-timer-fill"></div></div>
+  <span id="blinkHudText" style="font-size:0.9rem;font-weight:700;">1/2</span>
+</div>
+
+<div id="confirmOverlay" class="confirm-overlay" role="status" aria-live="polite">
+  <div class="confirm-card">
+    <div class="confirm-visual-row">
+      <div id="confirmMainIcon" class="confirm-main-icon" aria-hidden="true"></div>
+      <div class="confirm-status-badges">
+        <span class="confirm-check-pill" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>
+        </span>
+        <span id="confirmTtsPill" class="confirm-tts-pill" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+            <path class="tts-wave" d="M15.5 8.5a5 5 0 0 1 0 7"/>
+            <path class="tts-wave" d="M19 5.5a9.5 9.5 0 0 1 0 13"/>
+          </svg>
+        </span>
+      </div>
+    </div>
+    <div id="confirmLabelText" class="confirm-label-text">Auswahl bestätigt</div>
+    <button type="button" id="btnUndoLastSelection" class="confirm-undo-btn gaze-target" data-label="Rückgängig" data-action="undoLast" title="Versehentliche Auswahl sofort zurücknehmen">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      <span>Rückgängig</span>
+    </button>
+  </div>
+</div>
+
+<div id="gazeCursor" aria-hidden="true">
+  <svg id="gazeProgressRing" viewBox="0 0 48 48">
+    <circle id="gazeProgressCircle" cx="24" cy="24" r="22"></circle>
+  </svg>
+</div>
+
+<div id="resetConfirmModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="resetModalTitle">
+  <div class="modal-card">
+    <h3 id="resetModalTitle">Patientenwechsel – Sitzung leeren?</h3>
+    <p>Alle gemeldeten Wünsche, Schmerzangaben (NRS/Charakter), das System-Protokoll sowie aktive Sprachausgabe und Kamera werden sofort gestoppt und gelöscht.</p>
+    <div class="modal-actions">
+      <button type="button" id="btnCancelReset">Abbrechen</button>
+      <button type="button" id="btnConfirmReset" class="modal-btn-confirm">Jetzt leeren</button>
+    </div>
+  </div>
+</div>
+
+<header>
+  <div class="brand">
+    <span class="brand-badge dev-only-control">v0.11.1</span>
+    <h1>ICU-Speak Pro – Patienten-Kommunikation</h1>
+  </div>
+  <div class="controls-group">
+    <select id="cameraSelect" class="dev-only-control" title="Kamera auswählen"><option value="">Kameras werden gesucht...</option></select>
+    <button type="button" class="primary" id="btnStartCamera">Kamera starten</button>
+    <button type="button" id="btnManualPauseHeader" title="Eingabe beim Umdrehen oder Weiterreichen kurz pausieren">Pause: AUS</button>
+    <button type="button" class="dev-only-control" id="btnDelegateToggle" title="Zwischen GPU und CPU umschalten">Engine: GPU</button>
+    <button type="button" id="btnCenterHead">Nullpunkt zentrieren</button>
+    <button type="button" id="btnControlModeToggle" class="info-toggle">Steuerung: Freier Fokus</button>
+    <button type="button" id="btnTriageToggle" class="warn-toggle" title="Riesige 2-Kachel-Triage (JA/NEIN, HILFE/SCHMERZ oder LUFTNOT/SCHMERZ)">2-Kachel-Triage</button>
+    <button type="button" id="btnNightSoftToggle" title="Ultra-dunkler Nachtdienst-Sanftmodus">Nacht-Sanftmodus</button>
+    <button type="button" id="btnOnboardingHeader" class="info-toggle" title="Sprachfreie 10-Sekunden-Einweisungskarte vorzeigen">10s-Demo</button>
+    <button type="button" class="dev-only-control active-toggle" id="btnBlinkToggle">2×-Blinzeln: AN</button>
+    <button type="button" class="dev-only-control" id="btnDwellToggle">Dwell-Klick: AUS</button>
+    <button type="button" class="active-toggle" id="btnDryRunToggle" title="Sprachausgabe (TTS) ein- oder stummschalten">Ton / TTS: AN</button>
+    <button type="button" id="btnPatientViewToggle">Patienten-Ansicht: AUS</button>
+    <button type="button" id="btnResetSession" class="danger-btn">Sitzung zurücksetzen</button>
+  </div>
+</header>
+
+<div class="status-bar">
+  <div class="status-indicator">
+    <span class="dot" id="camDot"></span>
+    <span id="camStatusText">Bereit – Lade MediaPipe Vision Engine...</span>
+  </div>
+  <div id="engineStatusSummary">Option A (Freier Fokus • Relativ-Hochpass AN) • Reines 4-Punkte-2D-Tracking</div>
+</div>
+
+<main>
+  <div class="workspace-left">
+    <section class="section-card" id="commCard">
+      <div class="section-header" id="commSectionHeader">
+        <h2 id="commSectionTitle">Hauptmenü (6 Kacheln – sprachneutral)</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button type="button" id="btnReadLastThree" style="min-height:48px; padding:8px 14px; font-size:0.84rem; font-weight:600;">Letzte 3 vorlesen</button>
+          <span class="pill-dryrun" id="modeBadge">Live-Modus: Sprachausgabe aktiv</span>
+        </div>
+      </div>
+
+      <div class="camera-alert-banner" id="patientCameraAlert" role="status" aria-live="polite">
+        <span id="patientCameraAlertText">Kamera/Modell offline nicht bereit – Touch-Bedienung sofort nutzbar</span>
+        <button type="button" id="btnDismissCameraAlert" style="min-height:48px; padding:6px 14px; font-size:0.84rem;">OK</button>
+      </div>
+
+      <div class="manual-pause-banner" id="manualPauseBanner" role="status" aria-live="polite">
+        <span>⏸ Eingabe pausiert (sicher zum Umdrehen / Weiterreichen)</span>
+        <button type="button" id="btnResumeFromBanner" class="active-toggle" style="min-height:48px; padding:6px 14px; font-size:0.86rem;">▶ Fortsetzen</button>
+      </div>
+
+      <div class="occlusion-badge" id="occlusionBadge" aria-live="polite">
+        <span>⏸ Kamera kurz verdeckt – letzte Markierung sicher gehalten</span>
+      </div>
+
+      <div class="triage-bar" id="triageBar">
+        <strong style="font-size:0.92rem;">Notfall-Triage (2 Riesen-Kacheln)</strong>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="btnTriagePairSwitch" style="min-height:48px; padding:6px 14px; font-size:0.84rem;">Paar: JA / NEIN</button>
+          <button type="button" id="btnExitTriage" style="min-height:48px; padding:6px 14px; font-size:0.84rem;">← 6-Kachel-Menü</button>
+        </div>
+      </div>
+
+      <div class="quick-neutral-bar" id="quickNeutralBar" aria-live="polite">
+        <div class="neutral-status-group">
+          <button type="button" class="neutral-ring-btn" id="btnNeutralRingZero" title="Antippen setzt aktuelle Kopfposition sofort als Mitte">
+            <span class="neutral-cross-zone"></span>
+            <span class="neutral-live-dot" id="neutralLiveDot"></span>
+          </button>
+          <div class="neutral-label-wrap">
+            <span class="neutral-label-main" id="neutralLabelMain">Mitte: BEREIT (Relativ-Hochpass aktiv)</span>
+            <span class="neutral-label-sub" id="neutralLabelSub">Langsame Winkel-Drifts gleiten sanft zur Mitte • Ring oder Button antippen</span>
+          </div>
+        </div>
+        <button type="button" class="btn-instant-zero" id="btnInstantZero" title="Aktuelle Kopfposition mit 1 Tipp als neue Mitte festlegen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>
+          <span>Mitte hier</span>
+        </button>
+      </div>
+
+      <div class="step-hud-bar" id="stepHudBar" aria-live="polite">
+        <div class="step-hud-status">
+          <span>Steuerkreuz:</span>
+          <span class="step-status-pill" id="stepStatusPill">BEREIT</span>
+        </div>
+        <div class="step-arrows">
+          <span class="step-arrow" id="stepArrowLeft">←</span>
+          <span class="step-arrow" id="stepArrowUp">↑</span>
+          <span class="step-arrow" id="stepArrowDown">↓</span>
+          <span class="step-arrow" id="stepArrowRight">→</span>
+        </div>
+      </div>
+
+      <div class="submenu-bar" id="submenuBar">
+        <div class="submenu-title" id="submenuTitle">Untermenü</div>
+        <button type="button" id="btnQuickBackMain" style="min-height:48px; padding:6px 14px; font-size:0.84rem;">← Hauptmenü</button>
+      </div>
+
+      <div class="pain-scale-panel" id="painScalePanel">
+        <div class="pain-scale-title">
+          <span>Pflege-Schnelleingabe: Schmerzstärke (NRS 0–10) &amp; Charakter (RAM-only)</span>
+          <span id="painSummaryLabel" style="color:var(--accent-warn);">Noch keine Angabe</span>
+        </div>
+        <div class="nrs-row" id="nrsButtons"></div>
+        <div class="pain-char-row" id="painCharButtons">
+          <button type="button" class="pain-char-btn" data-char="Stechend">Stechend</button>
+          <button type="button" class="pain-char-btn" data-char="Drückend">Drückend</button>
+          <button type="button" class="pain-char-btn" data-char="Brennend">Brennend</button>
+          <button type="button" class="pain-char-btn" data-char="Tubusdruck">Tubusdruck</button>
+        </div>
+      </div>
+
+      <button type="button" id="btnQuickDyspnea" class="quick-dyspnea-btn gaze-target" data-label="Luftnot / Beklemmung" data-speak="Ich bekomme schlecht Luft." data-icon="lungs">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v7"/><path d="M12 10c-2 0-4 1-5.5 3S4 18 6 20s4.5 1 5.5-2"/><path d="M12 10c2 0 4 1 5.5 3S20 18 18 20s-4.5 1-5.5-2"/></svg>
+        <span>Luftnot</span>
+      </button>
+
+      <div class="patient-grid" id="dynamicCommGrid"></div>
+
+      <div class="selected-banner" id="selectedBanner">
+        <span id="selectedBannerText">Letzte Auswahl: –</span>
+        <button type="button" id="btnClearBanner" style="min-height:48px; padding:6px 14px; font-size:0.84rem;">Ausblenden</button>
+      </div>
+    </section>
+
+    <section class="section-card" id="testMatrixSection">
+      <div class="section-header">
+        <h2>3×3 Kopf-Neigungs-Testfeld (Präzisions-Check)</h2>
+        <span style="font-size:0.8rem; color:var(--text-secondary);" id="selectionHintText">Auswahl per 2×-Blinzeln (Dwell: AUS)</span>
+      </div>
+      <div class="test-matrix">
+        <div class="matrix-cell gaze-target" data-label="Feld 1 (Oben-Links)">1 <span>Oben-Links</span></div>
+        <div class="matrix-cell gaze-target" data-label="Feld 2 (Oben-Mitte)">2 <span>Oben-Mitte</span></div>
+        <div class="matrix-cell gaze-target" data-label="Feld 3 (Oben-Rechts)">3 <span>Oben-Rechts</span></div>
+        <div class="matrix-cell gaze-target" data-label="Feld 4 (Mitte-Links)">4 <span>Mitte-Links</span></div>
+        <div class="matrix-cell gaze-target" data-label="Feld 5 (Zentrum)">5 <span>Zentrum</span></div>
+        <div class="matrix-cell gaze-target" data-label="Feld 6 (Mitte-Rechts)">6 <span>Mitte-Rechts</span></div>
+        <div class="matrix-cell gaze-target" data-label="Feld 7 (Unten-Links)">7 <span>Unten-Links</span></div>
+        <div class="matrix-cell gaze-target" data-label="Feld 8 (Unten-Mitte)">8 <span>Unten-Mitte</span></div>
+        <div class="matrix-cell gaze-target" data-label="Feld 9 (Unten-Rechts)">9 <span>Unten-Rechts</span></div>
+      </div>
+    </section>
+  </div>
+
+  <aside class="debug-panel" id="debugPanel">
+    <section class="section-card">
+      <div class="section-header">
+        <h2>MediaPipe 478-Mesh &amp; 4-Punkte-2D-Kern</h2>
+        <span style="font-family:var(--font-mono); font-size:0.8rem; color:var(--accent-ok);" id="fpsCounter">0 FPS</span>
+      </div>
+      <div class="video-stage" id="videoStage">
+        <video id="webcamVideo" autoplay playsinline muted></video>
+        <canvas id="debugCanvas" width="480" height="360"></canvas>
+        <div class="video-overlay-hint" id="videoOverlayHint">
+          <strong>Kamera-Vorschau inaktiv</strong>
+          <span>Klicke oben auf „Kamera starten“. Reines 4-Punkte-2D-Tracking mit Relativ-Hochpass &amp; Occlusion-Backup.</span>
+        </div>
+      </div>
+      <div class="canvas-toolbar">
+        <button type="button" id="btnToggleMesh">478-Mesh Overlay: AUS</button>
+        <button type="button" id="btnPoseMixMode" class="active-toggle">Tracking: 4-Pkt 2D (Streng)</button>
+        <button type="button" id="btnHighpassToggle" class="active-toggle">Relativ-Hochpass: AN</button>
+        <button type="button" id="btnAutoDriftToggle" class="active-toggle">Auto-Kissen-Drift: AN</button>
+        <button type="button" id="btnCenterHeadSecondary" class="warn-toggle" style="grid-column: span 2;">Nullpunkt jetzt setzen</button>
+      </div>
+      <div style="margin-top:6px;">
+        <button type="button" id="btnExportEval" class="info-toggle" style="width:100%; min-height:44px; font-size:0.8rem;">Evaluations-Export (anonymisiert, JSON)</button>
+      </div>
+      <div class="telemetry-grid" style="margin-top:9px;">
+        <div class="tele-item">
+          <span class="k">Relativ-Versatz (X / Y / Roll)</span>
+          <span class="v" id="teleEulerAngles">0.0° / 0.0° / 0.0°</span>
+        </div>
+        <div class="tele-item">
+          <span class="k">Steuerungs-Modus &amp; Cursor</span>
+          <span class="v state-ok" id="teleControlMode">Freier Fokus • Hochpass AN</span>
+        </div>
+        <div class="tele-item">
+          <span class="k">Halte-Anker / Hochpass-Signal</span>
+          <span class="v" id="teleHeadDelta">RUHE-HALT • 0.0, 0.0</span>
+        </div>
+        <div class="tele-item">
+          <span class="k">Blinzeln L/R &amp; 2×-Impuls</span>
+          <span class="v" id="teleBlendshapes">0% / 0% • 0/2 Blinzler</span>
+        </div>
+      </div>
+      <div class="preset-row" aria-label="Empfindlichkeits-Presets">
+        <button type="button" id="btnPresetSoft" data-gain="0.70">Sanft (0.70×)</button>
+        <button type="button" id="btnPresetStandard" class="active-toggle" data-gain="1.00">Standard (1.00×)</button>
+        <button type="button" id="btnPresetMinimal" data-gain="1.45">Minimal-Bew. (1.45×)</button>
+      </div>
+      <div class="slider-list" style="margin-top:8px;">
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Hochpass-Nachführung (Punkt 2, s)</span><strong id="valHighpassTau">2.2 s</strong></div>
+          <input type="range" id="sliderHighpassTau" min="0.8" max="5.0" step="0.2" value="2.2" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Empfindlichkeit (displayrelativ, Option A)</span><strong id="valHeadGain">1.00× (Standard)</strong></div>
+          <input type="range" id="sliderHeadGain" min="0.40" max="2.20" step="0.05" value="1.00" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Lokale Halte-Ruhezone (wirkt überall)</span><strong id="valPoseDeadzone">0.75</strong></div>
+          <input type="range" id="sliderPoseDeadzone" min="0.00" max="2.50" step="0.05" value="0.75" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Schritt-Modus Auslöseschwelle (Option B)</span><strong id="valStepThreshold">5.5°</strong></div>
+          <input type="range" id="sliderStepThreshold" min="3.0" max="12.0" step="0.5" value="5.5" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Steuerkreuz Rückkehr-Zone (Hysterese)</span><strong id="valStepReturnRatio">62 %</strong></div>
+          <input type="range" id="sliderStepReturnRatio" min="40" max="80" step="2" value="62" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Ruhe-Freigabe / Auto-Drift-Wartezeit</span><strong id="valStillReleaseMs">1200 ms</strong></div>
+          <input type="range" id="sliderStillReleaseMs" min="600" max="2400" step="100" value="1200" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Kachel-Hysterese (Option A)</span><strong id="valHysteresisPx">8 px</strong></div>
+          <input type="range" id="sliderHysteresisPx" min="0" max="40" step="2" value="8" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Fokus-Wechsel-Verzögerung (Debounce)</span><strong id="valFocusDebounceMs">100 ms</strong></div>
+          <input type="range" id="sliderFocusDebounceMs" min="0" max="500" step="20" value="100" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Digitaler Kamera-Zoom</span><strong id="valZoomLevel">1.0x (Vollbild)</strong></div>
+          <input type="range" id="sliderZoomLevel" min="1.0" max="2.4" step="0.1" value="1.0" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Beschleunigungskurve (sanft/linear)</span><strong id="valAccelCurve">1.15x</strong></div>
+          <input type="range" id="sliderAccelCurve" min="1.00" max="2.00" step="0.05" value="1.15" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Nick-Verstärkung (Y)</span><strong id="valPitchBoost">1.35x</strong></div>
+          <input type="range" id="sliderPitchBoost" min="0.80" max="2.40" step="0.05" value="1.35" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Cursor-Glättung (1€)</span><strong id="valStabilize">0.70</strong></div>
+          <input type="range" id="sliderStabilize" min="0.20" max="0.96" step="0.02" value="0.70" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>Dwell-Verweildauer (ms)</span><strong id="valDwell">1600 ms</strong></div>
+          <input type="range" id="sliderDwell" min="700" max="3200" step="100" value="1600" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-row-top"><span>2×-Blinzel-Zeitfenster (ms)</span><strong id="valBlinkWindow">1100 ms</strong></div>
+          <input type="range" id="sliderBlinkWindow" min="600" max="1800" step="50" value="1100" />
+        </div>
+      </div>
+      <div style="margin-top:8px;">
+        <div style="font-size:0.74rem; color:var(--text-secondary); margin-bottom:4px;">System- &amp; MediaPipe-Protokoll (letzte 40 Einträge):</div>
+        <div class="event-log" id="eventLog">[System] ICU-Speak Pro v0.11.1 bereit (Modal-Tracking-Sperre, Smartphone-Direktstart, Kopf-Rückgängig &amp; Clean-Mode-Reduktion).</div>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<footer class="app-footer">
+  <span>ICU-Speak Pro • Version <strong>v0.11.1</strong> • Stand: 2026-12-18</span>
+  <span>Offline-First / Intermittierender Zimmer-Einsatz • Lokale Verarbeitung (kein Cloud-Versand).</span>
+</footer>
+
+<script type="module">
+/* === 1. CONFIG & VERSION === */
+const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "") || window.innerWidth < 768;
+
+const APP_META = {
+  name: "ICU-Speak Pro",
+  version: "0.11.1",
+  stage: "Release",
+  date: "2026-12-18",
+  usageMode: "intermittent",
+  defaultDryRun: false,
+  defaultPatientCleanMode: isMobileDevice,
+  defaultHeadGain: 1.00,
+  defaultAccelCurve: 1.15,
+  defaultPitchBoost: 1.35,
+  defaultStabilize: 0.70,
+  defaultHoldDeadzone: 0.75,
+  defaultHysteresisPx: 8,
+  defaultFocusDebounceMs: 100,
+  defaultStepThresholdDeg: 5.5,
+  defaultStepReturnRatio: 0.62,
+  defaultStillReleaseMs: 1200,
+  defaultHighpassEnabled: true,
+  defaultHighpassTauSec: 2.2,
+  highpassOuterHoldFactor: 0.12,
+  confirmOverlayDurationMs: 2400,
+  confirmOverlayDurationHeadMs: 3200,
+  stepMinCooldownMs: 360,
+  stepCounterMoveRatio: 0.65,
+  stillAngleStepThreshold: 0.14,
+  defaultDwellDurationMs: 1600,
+  defaultBlinkWindowMs: 1100,
+  blinkActiveThreshold: 0.45,
+  transitionLockMs: 300,
+  stepHoldConfirmMs: 120,
+  stepRearmConfirmMs: 90,
+  telemetryIntervalMs: 130,
+  maxLogEntries: 40,
+  cursorSubPixelDeadzone: 0.6,
+  spanToEquivDeg: 19.0,
+  irisStartIndex: 468,
+  irisEndIndex: 477,
+  slowFrameThresholdMs: 450,
+  slowFrameLimit: 5
+};
+
+const STORAGE_KEY_BLINK_WINDOW = "icu_speak_blink_window_ms";
+
+const CROSSHAIR_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>`;
+const SUBMENU_BADGE_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l6 6-6 6"/><path d="M14 6l6 6-6 6"/></svg>`;
+const EYE_BLINK_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><path d="M4 12c2.5 2.4 5.2 3.2 8 3.2s5.5-.8 8-3.2"/><path d="M9 17.2l-1 2.3M12 18v2.5M15 17.2l1 2.3"/></svg>`;
+const EYE_OK_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/></svg>`;
+const CAM_SVG_PATH = `<path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>`;
+const PAUSE_SVG_PATH = `<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>`;
+const PLAY_SVG_PATH = `<polygon points="6 4 20 12 6 20 6 4"/>`;
+
+const ICONS = {
+  lungs: `<svg viewBox="0 0 24 24"><path d="M12 3v7"/><path d="M12 10c-2 0-4 1-5.5 3S4 18 6 20s4.5 1 5.5-2"/><path d="M12 10c2 0 4 1 5.5 3S20 18 18 20s-4.5 1-5.5-2"/></svg>`,
+  suction: `<svg viewBox="0 0 24 24"><path d="M12 3v11"/><path d="M8 10l4 4 4-4"/><path d="M5 18c2 1.5 4 1.5 7 0s5-1.5 7 0"/><path d="M5 21h14"/></svg>`,
+  tube: `<svg viewBox="0 0 24 24"><path d="M8 4v7a4 4 0 0 0 8 0V4"/><path d="M12 15v5"/><path d="M7 20h10"/><path d="M4 9h3M17 9h3"/></svg>`,
+  cough: `<svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="4.5"/><path d="M14.5 8.5l5-2.5M15.5 12h6M14.5 15.5l5 2.5"/></svg>`,
+  ventilator: `<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M5.5 11h3l1.8-4 2.4 6 1.8-2h4"/><path d="M8 20h8M12 16v4"/></svg>`,
+  pain: `<svg viewBox="0 0 24 24"><circle cx="12" cy="6" r="3"/><path d="M7 21v-5a5 5 0 0 1 10 0v5"/><path d="M12 10.5l-1.8 3.2h2.2l-1.4 3.3"/><path d="M4 11l2.5 1.5M20 11l-2.5 1.5"/></svg>`,
+  head: `<svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="6"/><path d="M8 21c0-2.5 2-4 4-4s4 1.5 4 4"/><path d="M17.5 4.5l2-1.5M18.5 8.5h2.5"/></svg>`,
+  chest: `<svg viewBox="0 0 24 24"><path d="M6 6c0-1.5 1.5-2.5 6-2.5s6 1 6 2.5v11c0 2-2 3.5-6 3.5s-6-1.5-6-3.5V6z"/><path d="M9 8h6M8.5 11.5h7M9 15h6"/><circle cx="12" cy="11.5" r="2.2" fill="#EF4444" stroke="none"/></svg>`,
+  belly: `<svg viewBox="0 0 24 24"><path d="M7 4c0 3-2 5-2 9s2 7 7 7 7-3 7-7-2-6-2-9"/><circle cx="12" cy="14" r="3.2"/><circle cx="12" cy="14" r="1.2" fill="currentColor" stroke="none"/></svg>`,
+  back: `<svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8 6.5h8M7.5 10.5h9M8 14.5h8M9 18.5h6"/></svg>`,
+  bed: `<svg viewBox="0 0 24 24"><path d="M3 18v-8h18v8"/><path d="M3 14h18"/><path d="M7 10a2 2 0 1 1 4 0"/></svg>`,
+  arrowUp: `<svg viewBox="0 0 24 24"><path d="M4 18h16"/><path d="M12 15V4M6.5 9.5L12 4l5.5 5.5"/></svg>`,
+  arrowDown: `<svg viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M12 9v11M6.5 14.5L12 20l5.5-5.5"/></svg>`,
+  turn: `<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 2.3 5.7"/><path d="M4 7v5h5"/></svg>`,
+  cold: `<svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M5 5l14 14M19 5L5 19"/></svg>`,
+  warm: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>`,
+  mouthCare: `<svg viewBox="0 0 24 24"><path d="M4 13c2.5-3.5 5.5-3.5 8-1.5 2.5-2 5.5-2 8 1.5-2.5 3.5-5.5 4.5-8 4.5S6.5 16.5 4 13z"/><path d="M17 4l-3 5"/><circle cx="17.8" cy="3.5" r="1.4" fill="currentColor" stroke="none"/></svg>`,
+  thirst: `<svg viewBox="0 0 24 24"><path d="M6 4h12l-1.5 16h-9L6 4z"/><path d="M7.2 11c2.5 1.5 7.1-1.5 9.6 0"/><path d="M12 14.5l1.5 2a2 2 0 1 1-3 0l1.5-2z"/></svg>`,
+  nausea: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7 15c1.5-2 3.5 2 5 0s3.5 2 5 0"/><circle cx="9" cy="9.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="9.5" r="1" fill="currentColor" stroke="none"/></svg>`,
+  toilet: `<svg viewBox="0 0 24 24"><path d="M7 4v7h10"/><path d="M7 11a5 5 0 0 0 10 0"/><path d="M10 16v4M14 16v4M8 20h8"/></svg>`,
+  lightDim: `<svg viewBox="0 0 24 24"><path d="M9 14a4.5 4.5 0 1 1 6 0c-.8.7-1.2 1.5-1.2 2.5h-3.6c0-1-.4-1.8-1.2-2.5z"/><path d="M10 19.5h4"/><path d="M19 6v6M16.5 9.5L19 12l2.5-2.5"/></svg>`,
+  check: `<svg viewBox="0 0 24 24"><path d="M4.5 12.5l5 5L19.5 6.5"/></svg>`,
+  cross: `<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>`,
+  bell: `<svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>`,
+  question: `<svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 5.1 2.1c-.8.8-2.1 1.4-2.1 2.9"/><circle cx="12" cy="18" r="1.2" fill="currentColor" stroke="none"/></svg>`,
+  thanks: `<svg viewBox="0 0 24 24"><path d="M12 20s-6.5-4.2-8.2-8.2A4.5 4.5 0 0 1 12 7.5a4.5 4.5 0 0 1 8.2 4.3C18.5 15.8 12 20 12 20z"/><path d="M9.5 12.2l1.8 1.8 3.5-3.5"/></svg>`,
+  clock: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+  people: `<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.5"/><path d="M3 19a6 6 0 0 1 12 0"/><path d="M14 19a4 4 0 0 1 7 0"/></svg>`,
+  phone: `<svg viewBox="0 0 24 24"><path d="M6 4h4l2 5-2.5 1.5a11 11 0 0 0 4 4L15 12l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 4 6a2 2 0 0 1 2-2z"/></svg>`,
+  location: `<svg viewBox="0 0 24 24"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>`,
+  doctor: `<svg viewBox="0 0 24 24"><path d="M6 4v5a4 4 0 0 0 8 0V4"/><path d="M10 13v3a4 4 0 0 0 8 0v-2"/><circle cx="18" cy="12" r="2"/><path d="M4.5 4h3M12.5 4h3"/></svg>`,
+  backArrow: `<svg viewBox="0 0 24 24"><path d="M20 12H4M11 19l-7-7 7-7"/></svg>`,
+  facePain1: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.1" fill="currentColor" stroke="none"/><path d="M8.5 14.5c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8"/></svg>`,
+  facePain2: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.1" fill="currentColor" stroke="none"/><path d="M8.5 15h7"/></svg>`,
+  facePain3: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.1" fill="currentColor" stroke="none"/><path d="M8.5 16c1-1.3 2.2-1.8 3.5-1.8s2.5.5 3.5 1.8"/></svg>`,
+  facePain4: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7.5 8.5l3 1.5M16.5 8.5l-3 1.5"/><circle cx="9" cy="11" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="11" r="1" fill="currentColor" stroke="none"/><path d="M8 16.8c1.2-2 2.6-2.8 4-2.8s2.8.8 4 2.8"/></svg>`,
+  facePain5: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7.5 9l3 2-3 1M16.5 9l-3 2 3 1"/><path d="M8 17.2c1.2-2.4 2.6-3.2 4-3.2s2.8.8 4 3.2"/><path d="M18.5 4.5l2-1.5M5.5 4.5l-2-1.5"/></svg>`,
+  charSharp: `<svg viewBox="0 0 24 24"><path d="M13.5 2L5 13h6l-1.5 9L19 11h-6l.5-9z"/></svg>`,
+  charPress: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M2 12h5M5 9l2.5 3L5 15"/><path d="M22 12h-5M19 9l-2.5 3 2.5 3"/></svg>`,
+  charBurn: `<svg viewBox="0 0 24 24"><path d="M12 2.5c2 3 5.5 5.8 5.5 10.2a5.5 5.5 0 1 1-11 0c0-2.5 1.4-4.8 2.8-6.4.4 1.6 1.5 2.4 2.2 2.4-.5-2.2-.3-4.2.5-6.2z"/><path d="M12 18.2a2.2 2.2 0 0 0 2.2-2.2c0-1.3-.9-2.2-2.2-3.4-1.3 1.2-2.2 2.1-2.2 3.4a2.2 2.2 0 0 0 2.2 2.2z"/></svg>`,
+  charTube: `<svg viewBox="0 0 24 24"><path d="M9 3v9a3 3 0 0 0 6 0V3"/><path d="M12 15v6"/><path d="M3 9h4M5.5 6.5L8 9l-2.5 2.5"/><path d="M21 9h-4M18.5 6.5L16 9l2.5 2.5"/></svg>`
+};
+
+const MENUS = {
+  main: {
+    title: "Hauptmenü (6 Kacheln – sprachneutral)",
+    items: [
+      { label: "Atmung & Tubus", icon: "lungs", tone: "danger", submenu: "breathing", hasSubmenu: true },
+      { label: "Schmerz", icon: "pain", tone: "warn", submenu: "pain", hasSubmenu: true },
+      { label: "Lagerung & Komfort", icon: "bed", tone: "neutral", submenu: "comfort", hasSubmenu: true },
+      { label: "Pflege & Bedürfnisse", icon: "thirst", tone: "info", submenu: "care", hasSubmenu: true },
+      { label: "Ja / Nein & Hilfe", icon: "check", tone: "ok", submenu: "quick", hasSubmenu: true },
+      { label: "Angehörige & Info", icon: "people", tone: "neutral", submenu: "info", hasSubmenu: true }
+    ]
+  },
+  breathing: {
+    title: "Atmung & Tubus",
+    items: [
+      { label: "Luftnot / Beklemmung", speak: "Ich bekomme schlecht Luft.", icon: "lungs", tone: "danger" },
+      { label: "Absaugen / Schleim", speak: "Bitte absaugen, ich habe Schleim.", icon: "suction", tone: "info" },
+      { label: "Tubus drückt", speak: "Der Schlauch drückt oder stört mich.", icon: "tube", tone: "warn" },
+      { label: "Hustenreiz", speak: "Ich habe starken Hustenreiz.", icon: "cough", tone: "warn" },
+      { label: "Atemhilfe prüfen", speak: "Bitte die Beatmung prüfen.", icon: "ventilator", tone: "danger" },
+      { label: "Zurück", icon: "backArrow", tone: "info", action: "back" }
+    ]
+  },
+  pain: {
+    title: "Schmerz (1/3): Wo?",
+    painStep: 1,
+    items: [
+      { label: "Kopf / Gesicht", speak: "Ich habe Schmerzen am Kopf.", icon: "head", tone: "warn", painLoc: true },
+      { label: "Hals / Tubus", speak: "Ich habe Schmerzen im Hals oder am Schlauch.", icon: "tube", tone: "warn", painLoc: true },
+      { label: "Brust / Thorax", speak: "Ich habe Schmerzen in der Brust.", icon: "chest", tone: "danger", painLoc: true },
+      { label: "Bauch", speak: "Ich habe Schmerzen im Bauch.", icon: "belly", tone: "warn", painLoc: true },
+      { label: "Rücken / Beine", speak: "Ich habe Schmerzen am Rücken oder in den Beinen.", icon: "back", tone: "warn", painLoc: true },
+      { label: "Zurück", icon: "backArrow", tone: "info", action: "back" }
+    ]
+  },
+  painIntensity: {
+    title: "Schmerz (2/3): Wie stark?",
+    painStep: 2,
+    items: [
+      { label: "Leicht", subNum: "1–2 / 10", nrsVal: 2, icon: "facePain1", tone: "pain1", painInt: true },
+      { label: "Mäßig", subNum: "3–4 / 10", nrsVal: 4, icon: "facePain2", tone: "pain2", painInt: true },
+      { label: "Mittel", subNum: "5–6 / 10", nrsVal: 6, icon: "facePain3", tone: "pain3", painInt: true },
+      { label: "Stark", subNum: "7–8 / 10", nrsVal: 8, icon: "facePain4", tone: "pain4", painInt: true },
+      { label: "Sehr stark", subNum: "9–10 / 10", nrsVal: 10, icon: "facePain5", tone: "pain5", painInt: true },
+      { label: "Zurück", icon: "backArrow", tone: "info", action: "backPainLoc" }
+    ]
+  },
+  painChar: {
+    title: "Schmerz (3/3): Wie fühlt es sich an?",
+    painStep: 3,
+    items: [
+      { label: "Stechend", icon: "charSharp", tone: "warn", painCharVal: "Stechend" },
+      { label: "Drückend", icon: "charPress", tone: "warn", painCharVal: "Drückend" },
+      { label: "Brennend", icon: "charBurn", tone: "danger", painCharVal: "Brennend" },
+      { label: "Tubusdruck", icon: "charTube", tone: "warn", painCharVal: "Tubusdruck" },
+      { label: "Sofort melden", icon: "check", tone: "ok", painCharVal: "__NONE__" },
+      { label: "Zurück", icon: "backArrow", tone: "info", action: "backPainInt" }
+    ]
+  },
+  comfort: {
+    title: "Lagerung & Komfort",
+    items: [
+      { label: "Kopf höher", speak: "Bitte das Kopfteil höher stellen.", icon: "arrowUp", tone: "neutral" },
+      { label: "Kopf tiefer", speak: "Bitte das Kopfteil tiefer stellen.", icon: "arrowDown", tone: "neutral" },
+      { label: "Zur Seite drehen", speak: "Bitte drehen Sie mich zur Seite.", icon: "turn", tone: "neutral" },
+      { label: "Mir ist kalt", speak: "Mir ist kalt, bitte eine Decke.", icon: "cold", tone: "info" },
+      { label: "Mir ist warm", speak: "Mir ist zu warm.", icon: "warm", tone: "warn" },
+      { label: "Zurück", icon: "backArrow", tone: "info", action: "back" }
+    ]
+  },
+  care: {
+    title: "Pflege & Bedürfnisse",
+    items: [
+      { label: "Mund befeuchten", speak: "Mein Mund ist trocken, bitte befeuchten.", icon: "mouthCare", tone: "info" },
+      { label: "Durst", speak: "Ich habe Durst.", icon: "thirst", tone: "info" },
+      { label: "Übelkeit", speak: "Mir ist übel.", icon: "nausea", tone: "warn" },
+      { label: "Stuhlgang / Urin", speak: "Ich muss auf die Toilette oder die Pfanne.", icon: "toilet", tone: "neutral" },
+      { label: "Licht dimmen", speak: "Bitte das Licht dimmen.", icon: "lightDim", tone: "neutral" },
+      { label: "Zurück", icon: "backArrow", tone: "info", action: "back" }
+    ]
+  },
+  quick: {
+    title: "Ja / Nein & Hilfe",
+    items: [
+      { label: "JA", speak: "Ja.", icon: "check", tone: "ok" },
+      { label: "NEIN", speak: "Nein.", icon: "cross", tone: "danger" },
+      { label: "Hilfe rufen", speak: "Ich brauche bitte sofort Hilfe.", icon: "bell", tone: "danger" },
+      { label: "Nicht verstanden", speak: "Ich habe das nicht verstanden.", icon: "question", tone: "warn" },
+      { label: "Danke", speak: "Vielen Dank.", icon: "thanks", tone: "ok" },
+      { label: "Zurück", icon: "backArrow", tone: "info", action: "back" }
+    ]
+  },
+  info: {
+    title: "Angehörige & Info",
+    items: [
+      { label: "Wann kommt Besuch?", speak: "Wann kommt mein Besuch?", icon: "people", tone: "neutral" },
+      { label: "Wie spät ist es?", speak: "Wie spät ist es?", icon: "clock", tone: "neutral" },
+      { label: "Wo bin ich?", speak: "Wo bin ich gerade?", icon: "location", tone: "info" },
+      { label: "Telefon / Nachricht", speak: "Können Sie meine Familie anrufen?", icon: "phone", tone: "info" },
+      { label: "Arzt sprechen", speak: "Ich möchte bitte mit dem Arzt sprechen.", icon: "doctor", tone: "warn" },
+      { label: "Zurück", icon: "backArrow", tone: "info", action: "back" }
+    ]
+  }
+};
+
+const TRIAGE_PAIRS = {
+  yesno: [
+    { label: "JA", speak: "Ja.", icon: "check", tone: "ok" },
+    { label: "NEIN", speak: "Nein.", icon: "cross", tone: "danger" }
+  ],
+  helppain: [
+    { label: "HILFE", speak: "Ich brauche bitte sofort Hilfe.", icon: "bell", tone: "danger" },
+    { label: "SCHMERZ", speak: "Ich habe Schmerzen.", icon: "pain", tone: "warn" }
+  ],
+  dyspneapain: [
+    { label: "LUFTNOT", speak: "Ich bekomme schlecht Luft.", icon: "lungs", tone: "danger" },
+    { label: "SCHMERZ", speak: "Ich habe Schmerzen.", icon: "pain", tone: "warn" }
+  ]
+};
+const TRIAGE_PAIR_ORDER = ["yesno", "helppain", "dyspneapain"];
+const TRIAGE_PAIR_LABELS = {
+  yesno: "Paar: JA / NEIN",
+  helppain: "Paar: HILFE / SCHMERZ",
+  dyspneapain: "Paar: LUFTNOT / SCHMERZ"
+};
+
+/* === 2. STATE === */
+const DOM = {
+  reorientTime: document.getElementById("reorientTime"),
+  video: document.getElementById("webcamVideo"),
+  canvas: document.getElementById("debugCanvas"),
+  cameraSelect: document.getElementById("cameraSelect"),
+  camDot: document.getElementById("camDot"),
+  camStatusText: document.getElementById("camStatusText"),
+  engineStatusSummary: document.getElementById("engineStatusSummary"),
+  videoOverlayHint: document.getElementById("videoOverlayHint"),
+  patientCameraAlert: document.getElementById("patientCameraAlert"),
+  patientCameraAlertText: document.getElementById("patientCameraAlertText"),
+  btnDismissCameraAlert: document.getElementById("btnDismissCameraAlert"),
+  btnCompactCamPause: document.getElementById("btnCompactCamPause"),
+  compactCamPauseIcon: document.getElementById("compactCamPauseIcon"),
+  compactCamPauseLabel: document.getElementById("compactCamPauseLabel"),
+  btnCompactZero: document.getElementById("btnCompactZero"),
+  compactStatusDot: document.getElementById("compactStatusDot"),
+  btnCompactTriage: document.getElementById("btnCompactTriage"),
+  compactTriageLabel: document.getElementById("compactTriageLabel"),
+  btnCompactDrawer: document.getElementById("btnCompactDrawer"),
+  careDrawerModal: document.getElementById("careDrawerModal"),
+  btnCloseCareDrawer: document.getElementById("btnCloseCareDrawer"),
+  drawerWakeLockStatus: document.getElementById("drawerWakeLockStatus"),
+  drawerOrientStatus: document.getElementById("drawerOrientStatus"),
+  btnDrawerCamToggle: document.getElementById("btnDrawerCamToggle"),
+  btnDrawerPauseToggle: document.getElementById("btnDrawerPauseToggle"),
+  btnDrawerModeToggle: document.getElementById("btnDrawerModeToggle"),
+  btnDrawerAudioToggle: document.getElementById("btnDrawerAudioToggle"),
+  btnDrawerReadLastThree: document.getElementById("btnDrawerReadLastThree"),
+  btnDrawerNightToggle: document.getElementById("btnDrawerNightToggle"),
+  btnDrawerOnboarding: document.getElementById("btnDrawerOnboarding"),
+  btnDrawerOrientLock: document.getElementById("btnDrawerOrientLock"),
+  btnDrawerExitClean: document.getElementById("btnDrawerExitClean"),
+  btnDrawerReset: document.getElementById("btnDrawerReset"),
+  onboardingModal: document.getElementById("onboardingModal"),
+  btnCloseOnboarding: document.getElementById("btnCloseOnboarding"),
+  btnOnboardingHeader: document.getElementById("btnOnboardingHeader"),
+  btnManualPauseHeader: document.getElementById("btnManualPauseHeader"),
+  manualPauseBanner: document.getElementById("manualPauseBanner"),
+  btnResumeFromBanner: document.getElementById("btnResumeFromBanner"),
+  btnQuickDyspnea: document.getElementById("btnQuickDyspnea"),
+  confirmOverlay: document.getElementById("confirmOverlay"),
+  confirmMainIcon: document.getElementById("confirmMainIcon"),
+  confirmTtsPill: document.getElementById("confirmTtsPill"),
+  confirmLabelText: document.getElementById("confirmLabelText"),
+  btnUndoLastSelection: document.getElementById("btnUndoLastSelection"),
+  resetConfirmModal: document.getElementById("resetConfirmModal"),
+  btnCancelReset: document.getElementById("btnCancelReset"),
+  btnConfirmReset: document.getElementById("btnConfirmReset"),
+  gazeCursor: document.getElementById("gazeCursor"),
+  gazeProgressCircle: document.getElementById("gazeProgressCircle"),
+  eventLog: document.getElementById("eventLog"),
+  fpsCounter: document.getElementById("fpsCounter"),
+  commSectionTitle: document.getElementById("commSectionTitle"),
+  occlusionBadge: document.getElementById("occlusionBadge"),
+  triageBar: document.getElementById("triageBar"),
+  btnTriageToggle: document.getElementById("btnTriageToggle"),
+  btnTriagePairSwitch: document.getElementById("btnTriagePairSwitch"),
+  btnExitTriage: document.getElementById("btnExitTriage"),
+  btnNightSoftToggle: document.getElementById("btnNightSoftToggle"),
+  btnReadLastThree: document.getElementById("btnReadLastThree"),
+  btnExportEval: document.getElementById("btnExportEval"),
+  btnNeutralRingZero: document.getElementById("btnNeutralRingZero"),
+  neutralLiveDot: document.getElementById("neutralLiveDot"),
+  neutralLabelMain: document.getElementById("neutralLabelMain"),
+  neutralLabelSub: document.getElementById("neutralLabelSub"),
+  btnInstantZero: document.getElementById("btnInstantZero"),
+  painScalePanel: document.getElementById("painScalePanel"),
+  nrsButtons: document.getElementById("nrsButtons"),
+  painCharButtons: document.getElementById("painCharButtons"),
+  painSummaryLabel: document.getElementById("painSummaryLabel"),
+  submenuBar: document.getElementById("submenuBar"),
+  submenuTitle: document.getElementById("submenuTitle"),
+  dynamicCommGrid: document.getElementById("dynamicCommGrid"),
+  selectedBanner: document.getElementById("selectedBanner"),
+  selectedBannerText: document.getElementById("selectedBannerText"),
+  selectionHintText: document.getElementById("selectionHintText"),
+  modeBadge: document.getElementById("modeBadge"),
+  stepHudBar: document.getElementById("stepHudBar"),
+  stepStatusPill: document.getElementById("stepStatusPill"),
+  stepArrowLeft: document.getElementById("stepArrowLeft"),
+  stepArrowUp: document.getElementById("stepArrowUp"),
+  stepArrowDown: document.getElementById("stepArrowDown"),
+  stepArrowRight: document.getElementById("stepArrowRight"),
+  teleEulerAngles: document.getElementById("teleEulerAngles"),
+  teleControlMode: document.getElementById("teleControlMode"),
+  teleHeadDelta: document.getElementById("teleHeadDelta"),
+  teleBlendshapes: document.getElementById("teleBlendshapes"),
+  btnControlModeToggle: document.getElementById("btnControlModeToggle"),
+  btnDelegateToggle: document.getElementById("btnDelegateToggle"),
+  btnToggleMesh: document.getElementById("btnToggleMesh"),
+  btnPoseMixMode: document.getElementById("btnPoseMixMode"),
+  btnHighpassToggle: document.getElementById("btnHighpassToggle"),
+  btnAutoDriftToggle: document.getElementById("btnAutoDriftToggle"),
+  btnBlinkToggle: document.getElementById("btnBlinkToggle"),
+  btnDwellToggle: document.getElementById("btnDwellToggle"),
+  btnDryRunToggle: document.getElementById("btnDryRunToggle"),
+  btnPatientViewToggle: document.getElementById("btnPatientViewToggle"),
+  btnPresetSoft: document.getElementById("btnPresetSoft"),
+  btnPresetStandard: document.getElementById("btnPresetStandard"),
+  btnPresetMinimal: document.getElementById("btnPresetMinimal"),
+  sliderHighpassTau: document.getElementById("sliderHighpassTau"),
+  valHighpassTau: document.getElementById("valHighpassTau"),
+  sliderHeadGain: document.getElementById("sliderHeadGain"),
+  valHeadGain: document.getElementById("valHeadGain"),
+  sliderPoseDeadzone: document.getElementById("sliderPoseDeadzone"),
+  valPoseDeadzone: document.getElementById("valPoseDeadzone"),
+  sliderStepThreshold: document.getElementById("sliderStepThreshold"),
+  valStepThreshold: document.getElementById("valStepThreshold"),
+  sliderStepReturnRatio: document.getElementById("sliderStepReturnRatio"),
+  valStepReturnRatio: document.getElementById("valStepReturnRatio"),
+  sliderStillReleaseMs: document.getElementById("sliderStillReleaseMs"),
+  valStillReleaseMs: document.getElementById("valStillReleaseMs"),
+  sliderHysteresisPx: document.getElementById("sliderHysteresisPx"),
+  valHysteresisPx: document.getElementById("valHysteresisPx"),
+  sliderFocusDebounceMs: document.getElementById("sliderFocusDebounceMs"),
+  valFocusDebounceMs: document.getElementById("valFocusDebounceMs"),
+  sliderZoomLevel: document.getElementById("sliderZoomLevel"),
+  valZoomLevel: document.getElementById("valZoomLevel"),
+  sliderAccelCurve: document.getElementById("sliderAccelCurve"),
+  valAccelCurve: document.getElementById("valAccelCurve"),
+  sliderPitchBoost: document.getElementById("sliderPitchBoost"),
+  valPitchBoost: document.getElementById("valPitchBoost"),
+  sliderStabilize: document.getElementById("sliderStabilize"),
+  valStabilize: document.getElementById("valStabilize"),
+  sliderDwell: document.getElementById("sliderDwell"),
+  valDwell: document.getElementById("valDwell"),
+  sliderBlinkWindow: document.getElementById("sliderBlinkWindow"),
+  valBlinkWindow: document.getElementById("valBlinkWindow")
+};
+
+const ctx = DOM.canvas.getContext("2d", { alpha: false });
+
+const state = {
+  stream: null, running: false, rafId: null, loopToken: 0,
+  dryRun: APP_META.defaultDryRun, patientCleanMode: APP_META.defaultPatientCleanMode, nightSoftMode: false,
+  confirmOverlayOpen: false,
+  manualPaused: false, wakeLockSentinel: null, orientationLocked: false,
+  triageMode: false, triagePair: "yesno",
+  lastPainNrs: null, lastPainChar: null,
+  painDraft: { locLabel: "", locSpeak: "", locIcon: "pain", nrsVal: null, nrsRangeText: "" },
+  confirmTimerId: null,
+  lastConfirmedEntry: null,
+  recentRequests: [],
+  controlMode: "free",
+  hysteresisPx: APP_META.defaultHysteresisPx,
+  focusDebounceMs: APP_META.defaultFocusDebounceMs,
+  candidateEl: null, candidateSince: 0,
+  faceLandmarker: null, mpReady: false, mpDelegate: isMobileDevice ? "CPU" : "GPU", mpSwitching: false,
+  lastVideoTime: -1, slowFramesStreak: 0, autoSwitchedToCpu: false,
+  showFullMesh: !isMobileDevice,
+  poseMode: "strict2D",
+  autoDriftComp: true,
+  highpassEnabled: APP_META.defaultHighpassEnabled,
+  highpassTauSec: APP_META.defaultHighpassTauSec,
+  highpassOffsetX: 0,
+  highpassOffsetY: 0,
+  highpassHoldReason: "",
+  lastHighpassTime: 0,
+  zoomLevel: 1.0, viewCrop: { x: 0, y: 0, w: 1, h: 1 },
+  gazeX: window.innerWidth / 2, gazeY: window.innerHeight / 2,
+  lastRenderedGazeX: -1, lastRenderedGazeY: -1,
+  cachedRects: [], cachedCommRects: [], rectsDirty: true,
+  hasNeutralPose: false,
+  neutralSpan: 0.08,
+  neutralPts: { nX: 0.5, nY: 0.5, bX: 0.5, bY: 0.5, lX: 0.5, lY: 0.5, rX: 0.5, rY: 0.5 },
+  currentPts: { nX: 0.5, nY: 0.5, bX: 0.5, bY: 0.5, lX: 0.5, lY: 0.5, rX: 0.5, rY: 0.5, span: 0.08, rollDeg: 0 },
+  prevEquivX: 0, prevEquivY: 0,
+  stillSince: 0,
+  holdAnchorX: 0, holdAnchorY: 0, holdRadiusFactor: 1.15, holdLastMoveTime: 0, holdIsLocked: true,
+  stepThresholdDeg: APP_META.defaultStepThresholdDeg,
+  stepReturnRatio: APP_META.defaultStepReturnRatio,
+  stillReleaseMs: APP_META.defaultStillReleaseMs,
+  stepArmed: true, stepPendingDir: null, stepPendingSince: 0, stepCenterSince: 0,
+  stepLockedUntil: 0, stepFiredDir: null, stepFiredTime: 0, stepFiredUntil: 0,
+  stepPeakAbsYaw: 0, stepPeakAbsPitch: 0, lastStepHudState: "", lastNeutralUiState: "",
+  zeroFlashTimer: null,
+  blinkLeft: 0, blinkRight: 0, blinkConfirmEnabled: true,
+  blinkWindowMs: parseInt(localStorage.getItem(STORAGE_KEY_BLINK_WINDOW), 10) || APP_META.defaultBlinkWindowMs,
+  blinkCount: 0, blinkWasClosed: false, blinkFirstTime: 0, blinkCooldownUntil: 0,
+  dwellEnabled: false, dwellDuration: APP_META.defaultDwellDurationMs, dwellTriggeredForCurrentHover: false,
+  faceDetected: false, lostFramesCount: 0, occlusionPaused: false,
+  allLandmarksNorm: null, faceBoundsNorm: { x: 0.3, y: 0.2, w: 0.4, h: 0.5 },
+  keyLandmarks: [
+    { x: 0.5, y: 0.5, color: "#22C55E" }, { x: 0.5, y: 0.5, color: "#22C55E" },
+    { x: 0.5, y: 0.5, color: "#38BDF8" }, { x: 0.5, y: 0.5, color: "#38BDF8" }
+  ],
+  hasKeyLandmarks: false,
+  lastTelemetryUpdate: 0, lastTeleEulerText: "", lastTeleDeltaText: "", lastTeleBlinkText: "",
+  logEntries: ["[System] ICU-Speak Pro v0.11.1 bereit (Modal-Tracking-Sperre, Smartphone-Direktstart, Kopf-Rückgängig & Clean-Mode-Reduktion)."],
+  activeMenu: "main", hitCounter: 0, hoveredEl: null, hoverStart: null, focusEnterTime: 0,
+  headGain: APP_META.defaultHeadGain, accelCurve: APP_META.defaultAccelCurve,
+  pitchBoost: APP_META.defaultPitchBoost, stabilize: APP_META.defaultStabilize, poseDeadzone: APP_META.defaultHoldDeadzone,
+  evalMetrics: {
+    sessionStartIso: new Date().toISOString(),
+    hitDurationsMs: [],
+    blinkStarts: 0,
+    blinkAborts: 0,
+    recenterCount: 0,
+    stepAutoReleaseCount: 0,
+    watchdogFallbacks: 0,
+    occlusionEvents: 0,
+    hitsStrict2D: 0,
+    hitsMean2D: 0
+  }
+};
+
+class OneEuroFilter {
+  constructor(minCutoff = 0.45, beta = 0.015, dCutoff = 1.0) {
+    this.minCutoff = minCutoff; this.beta = beta; this.dCutoff = dCutoff;
+    this.xPrev = null; this.dxPrev = 0; this.tPrev = null;
+  }
+  reset() { this.xPrev = null; this.dxPrev = 0; this.tPrev = null; }
+  alpha(cutoff, dt) { const tau = 1.0 / (2 * Math.PI * cutoff); return 1.0 / (1.0 + tau / dt); }
+  filter(x, t) {
+    if (this.tPrev === null) { this.xPrev = x; this.tPrev = t; return x; }
+    const dt = Math.max(0.001, Math.min(0.12, (t - this.tPrev) / 1000));
+    this.tPrev = t;
+    const dx = (x - this.xPrev) / dt;
+    const aD = this.alpha(this.dCutoff, dt);
+    const dxHat = aD * dx + (1 - aD) * this.dxPrev;
+    this.dxPrev = dxHat;
+    const cutoff = this.minCutoff + this.beta * Math.abs(dxHat);
+    const a = this.alpha(cutoff, dt);
+    const xHat = a * x + (1 - a) * this.xPrev;
+    this.xPrev = xHat;
+    return xHat;
+  }
+}
+
+class Core2DStabilizer {
+  constructor() {
+    this.initialized = false;
+    this.pts = { nasion: { x: 0, y: 0 }, bridge: { x: 0, y: 0 }, leftEye: { x: 0, y: 0 }, rightEye: { x: 0, y: 0 } };
+  }
+  reset() { this.initialized = false; }
+  smoothInto(dst, raw) {
+    const dx = raw.x - dst.x, dy = raw.y - dst.y;
+    const move = Math.hypot(dx, dy);
+    const t = Math.max(0, Math.min(1, (move - 0.0010) / 0.0045));
+    const alpha = 0.28 + t * 0.58;
+    dst.x += dx * alpha; dst.y += dy * alpha;
+  }
+  update(lm) {
+    const rN = lm[6], rB = lm[197], rL = lm[133], rR = lm[362];
+    if (!this.initialized) {
+      this.pts.nasion.x = rN.x; this.pts.nasion.y = rN.y;
+      this.pts.bridge.x = rB.x; this.pts.bridge.y = rB.y;
+      this.pts.leftEye.x = rL.x; this.pts.leftEye.y = rL.y;
+      this.pts.rightEye.x = rR.x; this.pts.rightEye.y = rR.y;
+      this.initialized = true;
+      return this.pts;
+    }
+    this.smoothInto(this.pts.nasion, rN);
+    this.smoothInto(this.pts.bridge, rB);
+    this.smoothInto(this.pts.leftEye, rL);
+    this.smoothInto(this.pts.rightEye, rR);
+    return this.pts;
+  }
+}
+
+const core2DStabilizer = new Core2DStabilizer();
+const filterX = new OneEuroFilter(0.45, 0.015);
+const filterY = new OneEuroFilter(0.45, 0.015);
+
+function updateFilterParams() {
+  const minCutoff = Math.max(0.18, 1.95 - state.stabilize * 1.75);
+  const beta = Math.max(0.003, 0.030 * (1.02 - state.stabilize));
+  filterX.minCutoff = minCutoff; filterX.beta = beta;
+  filterY.minCutoff = minCutoff; filterY.beta = beta;
+}
+updateFilterParams();
+
+function coherentPairDelta(a, b) {
+  if (a * b <= 0) return 0;
+  return Math.sign(a) * Math.min(Math.abs(a), Math.abs(b));
+}
+
+function logEvent(msg) {
+  const time = new Date().toLocaleTimeString("de-DE", { hour12: false });
+  state.logEntries.unshift(`[${time}] ${msg}`);
+  if (state.logEntries.length > APP_META.maxLogEntries) state.logEntries.length = APP_META.maxLogEntries;
+  DOM.eventLog.textContent = state.logEntries.join("\n");
+}
+
+function showPatientCameraAlert(message) {
+  DOM.patientCameraAlertText.textContent = message;
+  DOM.patientCameraAlert.classList.add("visible");
+  state.rectsDirty = true;
+}
+
+function hidePatientCameraAlert() {
+  DOM.patientCameraAlert.classList.remove("visible");
+  state.rectsDirty = true;
+}
+
+/* === PFL-06: SCREEN WAKE LOCK & ORIENTATION LOCK === */
+async function requestScreenWakeLock() {
+  if (!("wakeLock" in navigator) || !navigator.wakeLock) {
+    DOM.drawerWakeLockStatus.textContent = "Display-Wachschutz: Browser-abhängig";
+    return;
+  }
+  try {
+    if (state.wakeLockSentinel) return;
+    state.wakeLockSentinel = await navigator.wakeLock.request("screen");
+    DOM.drawerWakeLockStatus.textContent = "Display-Wachschutz: AKTIV";
+    state.wakeLockSentinel.addEventListener("release", () => {
+      state.wakeLockSentinel = null;
+      DOM.drawerWakeLockStatus.textContent = state.running ? "Display-Wachschutz: Pausiert" : "Display-Wachschutz: Bereit";
+    });
+    logEvent("Screen-Wake-Lock aktiviert (Display bleibt während der Sitzung wach).");
+  } catch {
+    DOM.drawerWakeLockStatus.textContent = "Display-Wachschutz: Nicht verfügbar";
+  }
+}
+
+async function releaseScreenWakeLock() {
+  if (state.wakeLockSentinel) {
+    try { await state.wakeLockSentinel.release(); } catch {}
+    state.wakeLockSentinel = null;
+  }
+  DOM.drawerWakeLockStatus.textContent = "Display-Wachschutz: Bereit";
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && state.running && !state.wakeLockSentinel) {
+    requestScreenWakeLock();
+  }
+});
+
+async function toggleOrientationLock() {
+  if (!screen.orientation || typeof screen.orientation.lock !== "function") {
+    DOM.drawerOrientStatus.textContent = "Ausrichtung: Browser sperrt nicht";
+    logEvent("Hinweis: Ausrichtungs-Sperre wird von diesem Browser nicht unterstützt (bitte Geräte-Drehsperre nutzen).");
+    return;
+  }
+  try {
+    if (!state.orientationLocked) {
+      const currentType = (screen.orientation.type || "portrait-primary").startsWith("landscape") ? "landscape" : "portrait";
+      await screen.orientation.lock(currentType);
+      state.orientationLocked = true;
+      DOM.drawerOrientStatus.textContent = `Ausrichtung: Gesperrt (${currentType === "landscape" ? "Quer" : "Hoch"})`;
+      DOM.btnDrawerOrientLock.textContent = "Ausrichtung freigeben";
+      DOM.btnDrawerOrientLock.classList.add("active-toggle");
+      logEvent(`Bildschirm-Ausrichtung gesperrt (${currentType}).`);
+    } else {
+      if (typeof screen.orientation.unlock === "function") screen.orientation.unlock();
+      state.orientationLocked = false;
+      DOM.drawerOrientStatus.textContent = "Ausrichtung: Frei";
+      DOM.btnDrawerOrientLock.textContent = "Ausrichtung sperren";
+      DOM.btnDrawerOrientLock.classList.remove("active-toggle");
+      logEvent("Bildschirm-Ausrichtung wieder freigegeben.");
+    }
+  } catch {
+    DOM.drawerOrientStatus.textContent = "Ausrichtung: Nur im Vollbild sperrbar";
+    logEvent("Hinweis: Browser erlaubt Ausrichtungs-Sperre nur im Vollbild – bitte Geräte-Drehsperre nutzen.");
+  }
+}
+
+/* === PFL-03 & PFL-07: HAND-HOLDING PAUSE, MODAL-TRACKING-SPERRE & KOMPAKT-LEISTE === */
+function isBlockingModalOpen() {
+  return DOM.careDrawerModal.classList.contains("open")
+    || DOM.onboardingModal.classList.contains("open")
+    || DOM.resetConfirmModal.classList.contains("open");
+}
+
+function clearPendingInputForModal() {
+  state.blinkCount = 0;
+  state.candidateEl = null;
+  state.hoverStart = null;
+  BlinkUI.reset();
+  DOM.gazeProgressCircle.style.strokeDashoffset = 138;
+}
+
+function setManualPaused(paused) {
+  state.manualPaused = Boolean(paused);
+  document.body.classList.toggle("manual-paused", state.manualPaused);
+  DOM.manualPauseBanner.classList.toggle("visible", state.manualPaused);
+  DOM.btnManualPauseHeader.textContent = state.manualPaused ? "Pause: AN" : "Pause: AUS";
+  DOM.btnManualPauseHeader.classList.toggle("warn-toggle", state.manualPaused);
+  if (state.manualPaused) {
+    clearPendingInputForModal();
+    logEvent("Eingabe pausiert (Hand-Holding-Schutz aktiv).");
+  } else {
+    logEvent("Eingabe fortgesetzt.");
+  }
+  syncCompactAndDrawerUI();
+  state.rectsDirty = true;
+}
+
+function syncCompactAndDrawerUI() {
+  if (!state.running) {
+    DOM.compactCamPauseIcon.innerHTML = CAM_SVG_PATH;
+    DOM.compactCamPauseLabel.textContent = "Kamera";
+    DOM.btnCompactCamPause.classList.remove("is-active", "is-paused");
+    DOM.btnDrawerCamToggle.textContent = "Kamera starten";
+    DOM.btnDrawerCamToggle.classList.remove("active-toggle");
+  } else if (state.manualPaused) {
+    DOM.compactCamPauseIcon.innerHTML = PLAY_SVG_PATH;
+    DOM.compactCamPauseLabel.textContent = "Weiter";
+    DOM.btnCompactCamPause.classList.remove("is-active");
+    DOM.btnCompactCamPause.classList.add("is-paused");
+    DOM.btnDrawerCamToggle.textContent = "Kamera stoppen";
+    DOM.btnDrawerCamToggle.classList.add("active-toggle");
+  } else {
+    DOM.compactCamPauseIcon.innerHTML = PAUSE_SVG_PATH;
+    DOM.compactCamPauseLabel.textContent = "Pause";
+    DOM.btnCompactCamPause.classList.remove("is-paused");
+    DOM.btnCompactCamPause.classList.add("is-active");
+    DOM.btnDrawerCamToggle.textContent = "Kamera stoppen";
+    DOM.btnDrawerCamToggle.classList.add("active-toggle");
+  }
+  DOM.btnDrawerPauseToggle.textContent = state.manualPaused ? "Eingabe fortsetzen" : "Eingabe pausieren";
+  DOM.btnDrawerPauseToggle.classList.toggle("warn-toggle", state.manualPaused);
+
+  DOM.compactTriageLabel.textContent = state.triageMode ? "6-Menü" : "Triage";
+  DOM.btnCompactTriage.classList.toggle("is-active", state.triageMode);
+  DOM.btnCompactTriage.classList.toggle("is-warn", !state.triageMode);
+
+  const isStep = state.controlMode === "step";
+  DOM.btnDrawerModeToggle.textContent = isStep ? "Steuerung: Schritt-Modus" : "Steuerung: Freier Fokus";
+  DOM.btnDrawerModeToggle.classList.toggle("active-toggle", isStep);
+
+  const isLive = !state.dryRun;
+  DOM.btnDrawerAudioToggle.textContent = isLive ? "Ton / TTS: AN" : "Ton / TTS: Stumm";
+  DOM.btnDrawerAudioToggle.classList.toggle("active-toggle", isLive);
+  DOM.btnDrawerAudioToggle.classList.toggle("warn-toggle", !isLive);
+
+  DOM.btnDrawerNightToggle.textContent = state.nightSoftMode ? "Nacht-Sanft: AN" : "Nacht-Sanftmodus";
+  DOM.btnDrawerNightToggle.classList.toggle("active-toggle", state.nightSoftMode);
+}
+
+function openCareDrawer() { clearPendingInputForModal(); syncCompactAndDrawerUI(); DOM.careDrawerModal.classList.add("open"); }
+function closeCareDrawer() { DOM.careDrawerModal.classList.remove("open"); state.rectsDirty = true; }
+function openOnboardingModal() { closeCareDrawer(); clearPendingInputForModal(); DOM.onboardingModal.classList.add("open"); }
+function closeOnboardingModal() { DOM.onboardingModal.classList.remove("open"); state.rectsDirty = true; }
+
+function syncAudioModeUI() {
+  const isLive = !state.dryRun;
+  DOM.btnDryRunToggle.textContent = isLive ? "Ton / TTS: AN" : "Ton / TTS: AUS (Stumm)";
+  DOM.btnDryRunToggle.classList.toggle("active-toggle", isLive);
+  DOM.btnDryRunToggle.classList.toggle("warn-toggle", !isLive);
+  DOM.modeBadge.textContent = isLive ? "Live-Modus: Sprachausgabe aktiv" : "Stumm-Modus: Nur visuelles Feedback";
+  DOM.modeBadge.classList.toggle("is-muted", !isLive);
+  syncCompactAndDrawerUI();
+}
+
+function updateReorientationClock() {
+  const now = new Date();
+  const h = now.getHours();
+  let phase = "Tag";
+  if (h >= 5 && h < 11) phase = "Morgen";
+  else if (h >= 11 && h < 17) phase = "Tag";
+  else if (h >= 17 && h < 22) phase = "Abend";
+  else phase = "Nacht";
+  const dateStr = now.toLocaleDateString("de-DE", { weekday: "long", day: "2-digit", month: "long" });
+  const timeStr = now.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  DOM.reorientTime.textContent = `${timeStr} Uhr • ${dateStr} (${phase})`;
+}
+updateReorientationClock();
+setInterval(updateReorientationClock, 15000);
+
+function initNrsButtons() {
+  DOM.nrsButtons.innerHTML = "";
+  for (let i = 0; i <= 10; i++) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "nrs-btn";
+    btn.textContent = String(i);
+    btn.dataset.nrs = String(i);
+    btn.addEventListener("click", () => {
+      state.lastPainNrs = i;
+      syncPainScaleUI();
+      logEvent(`Schmerzstärke (NRS): ${i}/10 erfasst (RAM-only).`);
+    });
+    DOM.nrsButtons.appendChild(btn);
+  }
+}
+initNrsButtons();
+
+function syncPainScaleUI() {
+  DOM.nrsButtons.querySelectorAll(".nrs-btn").forEach(b => {
+    b.classList.toggle("selected", parseInt(b.dataset.nrs, 10) === state.lastPainNrs);
+  });
+  DOM.painCharButtons.querySelectorAll(".pain-char-btn").forEach(b => {
+    b.classList.toggle("selected", b.dataset.char === state.lastPainChar);
+  });
+  const parts = [];
+  if (state.lastPainNrs !== null) parts.push(`NRS ${state.lastPainNrs}/10`);
+  if (state.lastPainChar) parts.push(state.lastPainChar);
+  DOM.painSummaryLabel.textContent = parts.length ? parts.join(" • ") : "Noch keine Angabe";
+}
+
+function getGainLabel(g) {
+  if (Math.abs(g - 0.70) < 0.02) return `${g.toFixed(2)}× (Sanft)`;
+  if (Math.abs(g - 1.00) < 0.02) return `${g.toFixed(2)}× (Standard)`;
+  if (Math.abs(g - 1.45) < 0.02) return `${g.toFixed(2)}× (Minimal-Bew.)`;
+  return `${g.toFixed(2)}× (Individuell)`;
+}
+
+function syncSensitivityUI() {
+  DOM.sliderHeadGain.value = state.headGain.toFixed(2);
+  DOM.valHeadGain.textContent = getGainLabel(state.headGain);
+  DOM.btnPresetSoft.classList.toggle("active-toggle", Math.abs(state.headGain - 0.70) < 0.02);
+  DOM.btnPresetStandard.classList.toggle("active-toggle", Math.abs(state.headGain - 1.00) < 0.02);
+  DOM.btnPresetMinimal.classList.toggle("active-toggle", Math.abs(state.headGain - 1.45) < 0.02);
+}
+
+function syncSelectionHint() {
+  if (state.controlMode === "step") {
+    DOM.selectionHintText.textContent = "Schritt-Modus aktiv: Auswahl per 2×-Blinzeln (Dwell pausiert)";
+  } else if (state.dwellEnabled) {
+    DOM.selectionHintText.textContent = "Auswahl per 2×-Blinzeln oder Verweildauer (Dwell: AN, 1× pro Besuch)";
+  } else {
+    DOM.selectionHintText.textContent = "Auswahl per 2×-Blinzeln (Dwell: AUS)";
+  }
+}
+
+function syncCursorVisibility() {
+  const isFreeMode = state.controlMode === "free";
+  DOM.gazeCursor.classList.toggle("cursor-hidden", !isFreeMode);
+  if (isFreeMode) {
+    DOM.gazeCursor.style.transform = `translate3d(${state.gazeX.toFixed(1)}px, ${state.gazeY.toFixed(1)}px, 0)`;
+    state.lastRenderedGazeX = state.gazeX;
+    state.lastRenderedGazeY = state.gazeY;
+  }
+  const hpTag = state.highpassEnabled ? `Hochpass ${state.highpassTauSec.toFixed(1)}s` : "Hochpass AUS";
+  DOM.teleControlMode.textContent = isFreeMode ? `Freier Fokus • ${hpTag}` : `Schritt-Modus • ${hpTag}`;
+  DOM.engineStatusSummary.textContent = isFreeMode
+    ? `Option A (Freier Fokus • ${hpTag} • Empf. ${state.headGain.toFixed(2)}×) • Reines 4-Pkt-2D`
+    : `Option B (Steuerkreuz • Ausl. ${state.stepThresholdDeg.toFixed(1)}° / ${hpTag}) • Reines 4-Pkt-2D`;
+}
+
+function syncControlModeUI() {
+  const isStep = state.controlMode === "step";
+  DOM.btnControlModeToggle.textContent = isStep ? "Steuerung: Schritt-Modus" : "Steuerung: Freier Fokus";
+  DOM.btnControlModeToggle.classList.toggle("active-toggle", isStep);
+  DOM.btnControlModeToggle.classList.toggle("info-toggle", !isStep);
+  DOM.stepHudBar.classList.toggle("visible", isStep);
+  state.lastNeutralUiState = "";
+  updateNeutralIndicatorVisuals(0, 0, performance.now());
+  syncSelectionHint();
+  syncCursorVisibility();
+  syncCompactAndDrawerUI();
+  state.rectsDirty = true;
+}
+
+function updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now) {
+  const maxRef = state.controlMode === "step" ? state.stepThresholdDeg : 8.0;
+  const clampedDotX = Math.max(-12, Math.min(12, (equivYawDeg / Math.max(2.0, maxRef)) * 12));
+  const clampedDotY = Math.max(-12, Math.min(12, (equivPitchDeg / Math.max(2.0, maxRef)) * 12));
+  DOM.neutralLiveDot.style.transform = `translate3d(${clampedDotX.toFixed(1)}px, ${clampedDotY.toFixed(1)}px, 0)`;
+
+  let uiMode = "ready";
+  let mainText = state.highpassEnabled ? "Mitte: BEREIT (Relativ-Hochpass)" : "Mitte: BEREIT (Stabil)";
+  let subText = state.highpassEnabled
+    ? "Langsame Winkel-Drifts gleiten sanft zur Mitte • Ring oder Button antippen"
+    : "Relativ-Hochpass AUS • Ring oder „Mitte hier“ antippen für Sofort-Nullung";
+
+  if (!state.faceDetected) {
+    uiMode = "wait";
+    mainText = state.occlusionPaused ? "Kamera kurz verdeckt" : "Warte auf Gesichtserkennung";
+    subText = "Sofort-Nullung verfügbar sobald Gesicht erkannt wird";
+  } else if (state.controlMode === "step") {
+    if (state.stepArmed) {
+      uiMode = "ready";
+      mainText = "Neutralposition: BEREIT";
+      subText = "Kopf neigen zum Weiterschalten • 1 Tipp auf „Mitte hier“ nullt sofort";
+    } else {
+      uiMode = "wait";
+      const stillElapsed = state.stillSince > 0 ? Math.max(0, now - state.stillSince) : 0;
+      const stillPct = Math.min(100, Math.round((stillElapsed / state.stillReleaseMs) * 100));
+      mainText = "Wartet auf Mitte / kurze Ruhe";
+      subText = stillElapsed > 250
+        ? `Ruhe-Freigabe läuft (${stillPct} %) – oder leicht zurück zur Mitte`
+        : "Ungefähr zur Mitte zurück oder 1,2 s ruhig halten";
+    }
+  } else {
+    if (state.highpassHoldReason === "BLINK") {
+      uiMode = "ready";
+      mainText = "Fokus gehalten (1/2 Blinzeln)";
+      subText = "Hochpass kurzzeitig eingefroren für sichere 2×-Bestätigung";
+    } else if (state.holdIsLocked) {
+      uiMode = "ready";
+      mainText = "Freier Fokus: RUHIG / STABIL";
+      subText = state.highpassEnabled
+        ? "Relativ-Hochpass aktiv (auf Außenkacheln sanft gebremst)"
+        : "Halte-Ruhezone aktiv • 1 Tipp auf „Mitte hier“ zentriert";
+    } else {
+      uiMode = "move";
+      mainText = "Freier Fokus: BEWEGUNG";
+      subText = "Kopf ruhig halten zum Einrasten • „Mitte hier“ setzt neuen Nullpunkt";
+    }
+  }
+
+  const sig = `${uiMode}|${mainText}|${subText}`;
+  if (sig === state.lastNeutralUiState) return;
+  state.lastNeutralUiState = sig;
+  DOM.btnNeutralRingZero.classList.toggle("state-wait", uiMode === "wait");
+  DOM.btnNeutralRingZero.classList.toggle("state-move", uiMode === "move");
+  if (DOM.compactStatusDot) {
+    DOM.compactStatusDot.classList.toggle("state-wait", uiMode === "wait");
+    DOM.compactStatusDot.classList.toggle("state-move", uiMode === "move");
+  }
+  DOM.neutralLabelMain.textContent = mainText;
+  DOM.neutralLabelSub.textContent = subText;
+}
+
+function updateStepHudVisuals(activeDir, now) {
+  if (state.controlMode !== "step") return;
+  const showFired = Boolean(state.stepFiredDir && now < state.stepFiredUntil);
+  const sig = `${state.stepArmed ? 1 : 0}|${showFired ? state.stepFiredDir : ""}|${activeDir || ""}`;
+  if (sig === state.lastStepHudState) return;
+  state.lastStepHudState = sig;
+  DOM.stepStatusPill.textContent = state.stepArmed ? "BEREIT" : "MITTE / RUHE";
+  DOM.stepStatusPill.classList.toggle("wait-center", !state.stepArmed);
+  const map = [["left", DOM.stepArrowLeft], ["right", DOM.stepArrowRight], ["up", DOM.stepArrowUp], ["down", DOM.stepArrowDown]];
+  for (let i = 0; i < map.length; i++) {
+    const [dir, el] = map[i];
+    el.classList.toggle("fired-dir", showFired && state.stepFiredDir === dir);
+    el.classList.toggle("active-dir", !showFired && state.stepArmed && activeDir === dir);
+  }
+}
+
+function syncDelegateButton() {
+  DOM.btnDelegateToggle.textContent = `Engine: ${state.mpDelegate}`;
+  DOM.btnDelegateToggle.classList.toggle("active-toggle", state.mpDelegate === "CPU");
+}
+
+function syncMeshButton() {
+  DOM.btnToggleMesh.textContent = state.showFullMesh ? "478-Mesh Overlay: AN" : "478-Mesh Overlay: AUS";
+  DOM.btnToggleMesh.classList.toggle("active-toggle", state.showFullMesh);
+}
+
+function syncPatientViewButton() {
+  document.body.classList.toggle("patient-clean-mode", state.patientCleanMode);
+  DOM.btnPatientViewToggle.textContent = state.patientCleanMode ? "Patienten-Ansicht: AN" : "Patienten-Ansicht: AUS";
+  DOM.btnPatientViewToggle.classList.toggle("active-toggle", state.patientCleanMode);
+  syncCompactAndDrawerUI();
+  state.rectsDirty = true;
+}
+
+function syncNightSoftButton() {
+  document.body.classList.toggle("night-soft-mode", state.nightSoftMode);
+  DOM.btnNightSoftToggle.textContent = state.nightSoftMode ? "Nacht-Sanftmodus: AN" : "Nacht-Sanftmodus";
+  DOM.btnNightSoftToggle.classList.toggle("active-toggle", state.nightSoftMode);
+  syncCompactAndDrawerUI();
+}
+
+const BlinkUI = {
+  hud: document.getElementById("blinkHud"),
+  eyeIcon: document.getElementById("blinkEyeIcon"),
+  dot1: document.getElementById("blinkDot1"),
+  dot2: document.getElementById("blinkDot2"),
+  timerFill: document.getElementById("blinkTimerFill"),
+  text: document.getElementById("blinkHudText"),
+  activeTile: null, timerId: null,
+  setStep(count, windowMs = state.blinkWindowMs, tileEl = null) {
+    if (!this.hud) return;
+    clearTimeout(this.timerId);
+    if (this.activeTile) this.activeTile.classList.remove("blink-step-1", "blink-confirmed");
+    this.activeTile = tileEl;
+    if (count === 0) { this.reset(); return; }
+    if (count === 1) {
+      this.hud.className = "blink-hud is-visible state-one";
+      if (this.eyeIcon) this.eyeIcon.innerHTML = EYE_BLINK_SVG;
+      this.dot1.className = "blink-dot filled"; this.dot2.className = "blink-dot";
+      this.text.textContent = "1 / 2";
+      if (tileEl) tileEl.classList.add("blink-step-1");
+      this.timerFill.style.transition = "none"; this.timerFill.style.transform = "scaleX(1)";
+      void this.timerFill.offsetWidth;
+      this.timerFill.style.transition = `transform ${windowMs}ms linear`;
+      this.timerFill.style.transform = "scaleX(0)";
+      this.timerId = setTimeout(() => { state.evalMetrics.blinkAborts++; this.reset(); }, windowMs);
+      return;
+    }
+    if (count >= 2) {
+      this.hud.className = "blink-hud is-visible state-confirmed";
+      if (this.eyeIcon) this.eyeIcon.innerHTML = EYE_OK_SVG;
+      this.dot1.className = "blink-dot confirmed"; this.dot2.className = "blink-dot confirmed";
+      this.text.textContent = "✓";
+      this.timerFill.style.transition = "none"; this.timerFill.style.transform = "scaleX(1)";
+      if (tileEl) tileEl.classList.add("blink-confirmed");
+      this.timerId = setTimeout(() => this.reset(), 650);
+    }
+  },
+  reset() {
+    clearTimeout(this.timerId);
+    if (this.hud) this.hud.className = "blink-hud";
+    if (this.dot1) this.dot1.className = "blink-dot";
+    if (this.dot2) this.dot2.className = "blink-dot";
+    if (this.activeTile) { this.activeTile.classList.remove("blink-step-1", "blink-confirmed"); this.activeTile = null; }
+  }
+};
+
+/* === PAT-07: BESTÄTIGUNGS-OVERLAY MIT KOPFSTEUERUNG & 2×-BLINZEL-RÜCKNAHME === */
+function showConfirmOverlay(iconKey, displayLabel) {
+  clearTimeout(state.confirmTimerId);
+  const now = performance.now();
+  state.confirmOverlayOpen = true;
+  DOM.confirmMainIcon.innerHTML = ICONS[iconKey] || ICONS.check;
+  DOM.confirmLabelText.textContent = displayLabel;
+  DOM.confirmTtsPill.classList.toggle("is-muted", state.dryRun);
+  DOM.confirmOverlay.classList.add("open");
+  state.rectsDirty = true;
+  if (state.running) {
+    setFocusedTileDirectly(DOM.btnUndoLastSelection, now, false);
+    state.blinkCooldownUntil = Math.max(state.blinkCooldownUntil, now + 650);
+  }
+  const durationMs = state.running ? APP_META.confirmOverlayDurationHeadMs : APP_META.confirmOverlayDurationMs;
+  state.confirmTimerId = setTimeout(() => {
+    hideConfirmOverlay();
+  }, durationMs);
+}
+
+function hideConfirmOverlay() {
+  clearTimeout(state.confirmTimerId);
+  const wasOpen = state.confirmOverlayOpen;
+  state.confirmOverlayOpen = false;
+  DOM.confirmOverlay.classList.remove("open");
+  DOM.btnUndoLastSelection.classList.remove("gaze-hover", "blink-step-1", "blink-confirmed");
+  if (wasOpen) {
+    if (state.hoveredEl === DOM.btnUndoLastSelection) {
+      state.hoveredEl = null;
+    }
+    state.blinkCount = 0;
+    state.candidateEl = null;
+    state.hoverStart = null;
+    state.rectsDirty = true;
+    BlinkUI.reset();
+    DOM.gazeProgressCircle.style.strokeDashoffset = 138;
+    if (state.controlMode === "step") {
+      requestAnimationFrame(() => ensureStepFocusInitialized(performance.now()));
+    }
+  }
+}
+
+function undoLastSelection() {
+  hideConfirmOverlay();
+  if ("speechSynthesis" in window) {
+    try { window.speechSynthesis.cancel(); } catch {}
+  }
+  if (state.lastConfirmedEntry) {
+    const removed = state.lastConfirmedEntry;
+    if (state.recentRequests.length > 0 && state.recentRequests[0] === removed) {
+      state.recentRequests.shift();
+    }
+    state.lastConfirmedEntry = null;
+    if (state.recentRequests.length > 0) {
+      DOM.selectedBannerText.textContent = `Auswahl: ${state.recentRequests[0]}`;
+    } else {
+      DOM.selectedBannerText.textContent = "Letzte Auswahl: –";
+      DOM.selectedBanner.classList.remove("visible");
+    }
+    logEvent(`Auswahl zurückgenommen (Rückgängig): „${removed}“`);
+  }
+}
+
+/* === 3. TRACKING / INPUT ENGINE === */
+function isIrisLandmarkIndex(i) { return i >= APP_META.irisStartIndex && i <= APP_META.irisEndIndex; }
+
+async function initMediaPipeFaceLandmarker(forcedDelegate = null) {
+  if (state.mpSwitching) return;
+  state.mpSwitching = true;
+  const preferredDelegate = forcedDelegate || state.mpDelegate;
+  if (state.faceLandmarker && typeof state.faceLandmarker.close === "function") {
+    try { state.faceLandmarker.close(); } catch {}
+    state.faceLandmarker = null; state.mpReady = false;
+  }
+  const candidateBundles = [
+    { label: "Lokal (Offline-Bundle)", jsUrl: "./mediapipe/vision_bundle.mjs", wasmPath: "./mediapipe/wasm", modelPath: "./models/face_landmarker.task" },
+    { label: "CDN / Browser-Cache (v0.10.32)", jsUrl: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/vision_bundle.mjs", wasmPath: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm", modelPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task" }
+  ];
+  for (const bundle of candidateBundles) {
+    try {
+      const visionMod = await import(bundle.jsUrl);
+      const { FaceLandmarker, FilesetResolver } = visionMod;
+      const filesetResolver = await FilesetResolver.forVisionTasks(bundle.wasmPath);
+      let delegateUsed = preferredDelegate;
+      try {
+        state.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
+          baseOptions: { modelAssetPath: bundle.modelPath, delegate: delegateUsed },
+          outputFaceBlendshapes: true, outputFacialTransformationMatrixes: false,
+          runningMode: "VIDEO", numFaces: 1,
+          minFaceDetectionConfidence: 0.45, minFacePresenceConfidence: 0.45, minTrackingConfidence: 0.45
+        });
+      } catch {
+        delegateUsed = delegateUsed === "GPU" ? "CPU" : "GPU";
+        state.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
+          baseOptions: { modelAssetPath: bundle.modelPath, delegate: delegateUsed },
+          outputFaceBlendshapes: true, outputFacialTransformationMatrixes: false,
+          runningMode: "VIDEO", numFaces: 1
+        });
+      }
+      state.mpReady = true; state.mpDelegate = delegateUsed; state.slowFramesStreak = 0;
+      syncDelegateButton();
+      hidePatientCameraAlert();
+      DOM.camStatusText.textContent = state.running ? `Aktiv (${delegateUsed})` : "Bereit – Bitte „Kamera starten“ klicken";
+      logEvent(`MediaPipe geladen (${bundle.label} [${delegateUsed}]).`);
+      state.mpSwitching = false;
+      return;
+    } catch { logEvent(`Hinweis (${bundle.label}): nicht erreichbar.`); }
+  }
+  state.mpSwitching = false;
+  DOM.camDot.className = "dot error";
+  DOM.camStatusText.textContent = "MediaPipe-Modell fehlt – bitte Offline-Dateien oder Internet prüfen.";
+  showPatientCameraAlert("Kamera/Modell offline nicht bereit – Touch-Bedienung sofort nutzbar");
+}
+
+function scoreCameraLabel(label) {
+  const l = (label || "").toLowerCase();
+  if (["iphone", "ipad", "android", "honor", "samsung", "pixel", "continuity", "virtual", "obs"].some(k => l.includes(k))) return -100;
+  if (["integrated", "built-in", "internal", "webcam", "hd camera", "facetime", "front"].some(k => l.includes(k))) return 100;
+  return 0;
+}
+
+async function populateCameraList() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return [];
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const sorted = devices.filter(d => d.kind === "videoinput").sort((a, b) => scoreCameraLabel(b.label) - scoreCameraLabel(a.label));
+  DOM.cameraSelect.innerHTML = "";
+  if (sorted.length === 0) {
+    const opt = document.createElement("option"); opt.value = ""; opt.textContent = "Keine Kamera gefunden";
+    DOM.cameraSelect.appendChild(opt); return [];
+  }
+  sorted.forEach((dev, idx) => {
+    const opt = document.createElement("option"); opt.value = dev.deviceId; opt.textContent = dev.label || `Kamera ${idx + 1}`;
+    DOM.cameraSelect.appendChild(opt);
+  });
+  return sorted;
+}
+
+async function acquireStreamWithFallback(targetId) {
+  const idealW = isMobileDevice ? 480 : 640, idealH = isMobileDevice ? 360 : 480;
+  const attempts = [];
+  if (targetId) attempts.push({ video: { deviceId: { exact: targetId }, width: { ideal: idealW }, height: { ideal: idealH }, frameRate: { ideal: 24, max: 30 } }, audio: false });
+  attempts.push({ video: { facingMode: "user", width: { ideal: idealW }, height: { ideal: idealH }, frameRate: { ideal: 24, max: 30 } }, audio: false });
+  attempts.push({ video: { facingMode: "user" }, audio: false });
+  attempts.push({ video: true, audio: false });
+  let lastErr = null;
+  for (const c of attempts) {
+    try { return await navigator.mediaDevices.getUserMedia(c); }
+    catch (err) { lastErr = err; if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) throw err; }
+  }
+  throw lastErr || new Error("Keine Kamera verfügbar.");
+}
+
+function stopFrameLoop() {
+  state.loopToken++;
+  if (state.rafId !== null) { cancelAnimationFrame(state.rafId); state.rafId = null; }
+}
+
+function stopCameraCleanly() {
+  stopFrameLoop();
+  if (state.stream) {
+    state.stream.getTracks().forEach(t => t.stop());
+    state.stream = null;
+  }
+  DOM.video.srcObject = null;
+  state.running = false;
+  state.faceDetected = false;
+  state.allLandmarksNorm = null;
+  state.hasKeyLandmarks = false;
+  state.hasNeutralPose = false;
+  state.lastVideoTime = -1;
+  state.occlusionPaused = false;
+  DOM.occlusionBadge.classList.remove("visible");
+  DOM.videoOverlayHint.style.display = "flex";
+  DOM.camDot.className = "dot";
+  DOM.camStatusText.textContent = "Kamera gestoppt – Touch-Bedienung sofort nutzbar";
+  DOM.fpsCounter.textContent = "0 FPS";
+  releaseScreenWakeLock();
+  syncCompactAndDrawerUI();
+}
+
+async function startCamera(preferredDeviceId = null) {
+  try {
+    stopFrameLoop();
+    if (!state.mpReady) await initMediaPipeFaceLandmarker();
+    if (!state.mpReady) {
+      showPatientCameraAlert("Kamera/Modell offline nicht bereit – Touch-Bedienung sofort nutzbar");
+      return;
+    }
+    if (state.stream) { state.stream.getTracks().forEach(t => t.stop()); state.stream = null; }
+    const sorted = await populateCameraList();
+    const targetId = preferredDeviceId || (sorted[0] ? sorted[0].deviceId : null);
+    state.stream = await acquireStreamWithFallback(targetId);
+    DOM.video.srcObject = state.stream;
+    await DOM.video.play();
+    state.running = true; state.hasNeutralPose = false; state.lastVideoTime = -1;
+    state.slowFramesStreak = 0; state.occlusionPaused = false; state.stillSince = 0;
+    state.highpassOffsetX = 0; state.highpassOffsetY = 0; state.lastHighpassTime = 0; state.highpassHoldReason = "";
+    DOM.occlusionBadge.classList.remove("visible");
+    hidePatientCameraAlert();
+    core2DStabilizer.reset(); filterX.reset(); filterY.reset();
+    DOM.camDot.className = "dot live";
+    const activeTrack = state.stream.getVideoTracks()[0];
+    DOM.camStatusText.textContent = `Aktiv (${state.mpDelegate}): ${activeTrack.label || "Front-Kamera"}`;
+    DOM.videoOverlayHint.style.display = "none";
+    requestScreenWakeLock();
+    syncCompactAndDrawerUI();
+    logEvent(`Kamera aktiv (${state.mpDelegate}). Reines 4-Punkte-2D-Tracking + Relativ-Hochpass gestartet.`);
+    const myToken = state.loopToken;
+    fpsFrames = 0; fpsLastTime = performance.now();
+    state.rafId = requestAnimationFrame((t) => processFrame(t, myToken));
+  } catch (err) {
+    DOM.camDot.className = "dot error";
+    DOM.camStatusText.textContent = `Kamera-Fehler (${err.name || "Error"})`;
+    DOM.videoOverlayHint.style.display = "flex";
+    showPatientCameraAlert("Kamera nicht verfügbar oder blockiert – Touch-Bedienung sofort nutzbar");
+    logEvent(`Kamera-Fehler: ${err.message || err}`);
+  }
+}
+
+function updateCurrent4Points2D(lm) {
+  const pts = core2DStabilizer.update(lm);
+  const { nasion, bridge, leftEye, rightEye } = pts;
+  const aspect = (DOM.video.videoHeight || 480) / Math.max(1, DOM.video.videoWidth || 640);
+  const cur = state.currentPts;
+  cur.nX = 1 - nasion.x; cur.nY = nasion.y;
+  cur.bX = 1 - bridge.x; cur.bY = bridge.y;
+  cur.lX = 1 - leftEye.x; cur.lY = leftEye.y;
+  cur.rX = 1 - rightEye.x; cur.rY = rightEye.y;
+  cur.span = Math.max(0.02, Math.hypot(rightEye.x - leftEye.x, (rightEye.y - leftEye.y) * aspect));
+  cur.rollDeg = -Math.atan2((rightEye.y - leftEye.y) * aspect, rightEye.x - leftEye.x) * (180 / Math.PI);
+  return aspect;
+}
+
+function softBlendNeutralTowardCurrent(alpha) {
+  const cur = state.currentPts, np = state.neutralPts;
+  np.nX += (cur.nX - np.nX) * alpha; np.nY += (cur.nY - np.nY) * alpha;
+  np.bX += (cur.bX - np.bX) * alpha; np.bY += (cur.bY - np.bY) * alpha;
+  np.lX += (cur.lX - np.lX) * alpha; np.lY += (cur.lY - np.lY) * alpha;
+  np.rX += (cur.rX - np.rX) * alpha; np.rY += (cur.rY - np.rY) * alpha;
+  state.neutralSpan += (cur.span - state.neutralSpan) * alpha;
+}
+
+function processDoubleBlink(blinkL, blinkR, now) {
+  const isClosed = (blinkL > APP_META.blinkActiveThreshold || blinkR > APP_META.blinkActiveThreshold);
+  if (!state.blinkConfirmEnabled || !state.hoveredEl || state.occlusionPaused || state.manualPaused || isBlockingModalOpen()) {
+    if (state.blinkCount !== 0) { state.blinkCount = 0; BlinkUI.reset(); }
+    state.blinkWasClosed = isClosed; return;
+  }
+  if (now < state.blinkCooldownUntil) { state.blinkWasClosed = isClosed; return; }
+  if (state.blinkCount === 1 && (now - state.blinkFirstTime) > state.blinkWindowMs) {
+    state.blinkCount = 0; state.evalMetrics.blinkAborts++; BlinkUI.reset();
+  }
+  if (isClosed && !state.blinkWasClosed) {
+    if (state.blinkCount === 0) {
+      state.blinkCount = 1; state.blinkFirstTime = now; state.evalMetrics.blinkStarts++;
+      BlinkUI.setStep(1, state.blinkWindowMs, state.hoveredEl);
+    } else if (state.blinkCount === 1 && (now - state.blinkFirstTime) <= state.blinkWindowMs) {
+      state.blinkCount = 0; state.blinkCooldownUntil = now + 750;
+      const targetEl = state.hoveredEl;
+      BlinkUI.setStep(2, 0, targetEl);
+      triggerTarget(targetEl, now, "2×-Blinzeln");
+    }
+  }
+  state.blinkWasClosed = isClosed;
+}
+
+function setFocusedTileDirectly(tileEl, now, applyTransitionLock = true) {
+  if (state.hoveredEl && state.hoveredEl !== tileEl) {
+    state.hoveredEl.classList.remove("gaze-hover", "occlusion-paused");
+  }
+  state.hoveredEl = tileEl || null;
+  state.focusEnterTime = tileEl ? now : 0;
+  state.candidateEl = null;
+  state.dwellTriggeredForCurrentHover = false;
+  state.hoverStart = (state.controlMode === "free" && state.dwellEnabled && tileEl) ? now : null;
+  state.blinkCount = 0;
+  BlinkUI.reset();
+  DOM.gazeProgressCircle.style.strokeDashoffset = 138;
+  if (applyTransitionLock) state.blinkCooldownUntil = Math.max(state.blinkCooldownUntil, now + APP_META.transitionLockMs);
+  if (tileEl) tileEl.classList.add("gaze-hover");
+}
+
+function ensureStepFocusInitialized(now) {
+  if (state.confirmOverlayOpen) {
+    if (state.hoveredEl !== DOM.btnUndoLastSelection) {
+      setFocusedTileDirectly(DOM.btnUndoLastSelection, now, false);
+    }
+    return;
+  }
+  if (state.rectsDirty) refreshTargetRects();
+  if (state.cachedCommRects.length === 0) return;
+  if (!(state.hoveredEl && state.cachedCommRects.some(item => item.el === state.hoveredEl))) {
+    const firstTile = state.cachedCommRects.find(item => item.el.classList.contains("comm-tile")) || state.cachedCommRects[0];
+    setFocusedTileDirectly(firstTile.el, now, false);
+  }
+}
+
+function stepMoveTile(dir, now) {
+  if (state.rectsDirty) refreshTargetRects();
+  const items = state.cachedCommRects;
+  if (items.length === 0) return false;
+  const cur = items.find(item => item.el === state.hoveredEl);
+  if (!cur) { setFocusedTileDirectly(items[0].el, now, true); return true; }
+  let best = null, bestScore = Infinity;
+  for (let i = 0; i < items.length; i++) {
+    const cand = items[i]; if (cand.el === cur.el) continue;
+    const dx = cand.cx - cur.cx, dy = cand.cy - cur.cy;
+    let primary = 0, ortho = 0;
+    if (dir === "right") { primary = dx; ortho = Math.abs(dy); }
+    else if (dir === "left") { primary = -dx; ortho = Math.abs(dy); }
+    else if (dir === "down") { primary = dy; ortho = Math.abs(dx); }
+    else if (dir === "up") { primary = -dy; ortho = Math.abs(dx); }
+    const minPrimary = (dir === "left" || dir === "right") ? cur.w * 0.45 : Math.min(cur.h, cand.h) * 0.45;
+    const maxOrtho = (dir === "left" || dir === "right") ? cur.h * 0.55 : Math.max(cur.w, cand.w) * 0.65;
+    if (primary >= minPrimary && ortho <= maxOrtho) {
+      const score = primary + ortho * 2.0;
+      if (score < bestScore) { bestScore = score; best = cand.el; }
+    }
+  }
+  if (best) { setFocusedTileDirectly(best, now, true); return true; }
+  return false;
+}
+
+function processStepModeNavigation(deltaYaw, deltaPitch, now) {
+  ensureStepFocusInitialized(now);
+  const yawThresh = state.stepThresholdDeg;
+  const pitchThresh = Math.max(2.6, state.stepThresholdDeg * 0.82);
+  const returnYaw = yawThresh * state.stepReturnRatio;
+  const returnPitch = pitchThresh * state.stepReturnRatio;
+
+  if (now < state.stepLockedUntil) {
+    updateStepHudVisuals(null, now);
+    return;
+  }
+
+  if (!state.stepArmed) {
+    const absYaw = Math.abs(deltaYaw), absPitch = Math.abs(deltaPitch);
+    if (absYaw > state.stepPeakAbsYaw) state.stepPeakAbsYaw = absYaw;
+    if (absPitch > state.stepPeakAbsPitch) state.stepPeakAbsPitch = absPitch;
+
+    const cooldownDone = (now - state.stepFiredTime) >= APP_META.stepMinCooldownMs;
+    const inGenerousCenter = absYaw <= returnYaw && absPitch <= returnPitch;
+    const yawPulledBack = (state.stepFiredDir === "left" || state.stepFiredDir === "right")
+      && state.stepPeakAbsYaw > yawThresh * 0.75
+      && absYaw <= state.stepPeakAbsYaw * APP_META.stepCounterMoveRatio
+      && absYaw < yawThresh * 0.92;
+    const pitchPulledBack = (state.stepFiredDir === "up" || state.stepFiredDir === "down")
+      && state.stepPeakAbsPitch > pitchThresh * 0.75
+      && absPitch <= state.stepPeakAbsPitch * APP_META.stepCounterMoveRatio
+      && absPitch < pitchThresh * 0.92;
+    const counterMoveReleased = cooldownDone && (yawPulledBack || pitchPulledBack);
+    const stillElapsed = state.stillSince > 0 ? (now - state.stillSince) : 0;
+    const stillAutoReleased = cooldownDone && stillElapsed >= state.stillReleaseMs;
+
+    if (inGenerousCenter || counterMoveReleased) {
+      if (state.stepCenterSince === 0) state.stepCenterSince = now;
+      if ((now - state.stepCenterSince) >= APP_META.stepRearmConfirmMs) {
+        state.stepArmed = true;
+        state.stepCenterSince = 0;
+        if (counterMoveReleased && !inGenerousCenter && state.autoDriftComp) {
+          softBlendNeutralTowardCurrent(0.35);
+        }
+      }
+    } else if (stillAutoReleased) {
+      softBlendNeutralTowardCurrent(0.65);
+      state.highpassOffsetX = 0;
+      state.highpassOffsetY = 0;
+      state.stepArmed = true;
+      state.stepCenterSince = 0;
+      state.stillSince = now;
+      state.evalMetrics.stepAutoReleaseCount++;
+      logEvent("Steuerkreuz: Ruhe-Freigabe nach Stillstand (Nullpunkt sanft nachgeführt).");
+    } else {
+      state.stepCenterSince = 0;
+    }
+    updateStepHudVisuals(null, now);
+    return;
+  }
+
+  const normYaw = Math.abs(deltaYaw) / yawThresh, normPitch = Math.abs(deltaPitch) / pitchThresh;
+  let desiredDir = null;
+  if (normYaw >= 1.0 || normPitch >= 1.0) {
+    desiredDir = normYaw >= normPitch * 1.05 ? (deltaYaw > 0 ? "right" : "left") : (deltaPitch > 0 ? "down" : "up");
+  }
+  if (desiredDir) {
+    if (desiredDir !== state.stepPendingDir) { state.stepPendingDir = desiredDir; state.stepPendingSince = now; }
+    else if ((now - state.stepPendingSince) >= APP_META.stepHoldConfirmMs) {
+      stepMoveTile(desiredDir, now);
+      state.stepArmed = false; state.stepCenterSince = 0; state.stepPendingDir = null;
+      state.stepFiredDir = desiredDir; state.stepFiredTime = now; state.stepFiredUntil = now + 380;
+      state.stepPeakAbsYaw = Math.abs(deltaYaw); state.stepPeakAbsPitch = Math.abs(deltaPitch);
+      state.stillSince = 0;
+    }
+  } else {
+    state.stepPendingDir = null;
+  }
+  updateStepHudVisuals(desiredDir, now);
+}
+
+function writeTelemetryThrottled(now, eulerText, deltaText, blinkText) {
+  if (state.patientCleanMode || (now - state.lastTelemetryUpdate) < APP_META.telemetryIntervalMs) return;
+  state.lastTelemetryUpdate = now;
+  if (eulerText !== state.lastTeleEulerText) { DOM.teleEulerAngles.textContent = eulerText; state.lastTeleEulerText = eulerText; }
+  if (deltaText !== null && deltaText !== state.lastTeleDeltaText) { DOM.teleHeadDelta.textContent = deltaText; state.lastTeleDeltaText = deltaText; }
+  if (blinkText !== state.lastTeleBlinkText) { DOM.teleBlendshapes.textContent = blinkText; state.lastTeleBlinkText = blinkText; }
+}
+
+function processMediaPipeResults(results, now) {
+  if (!results || !results.faceLandmarks || results.faceLandmarks.length === 0) {
+    state.lostFramesCount++;
+    if (state.lostFramesCount >= 6) {
+      if (!state.occlusionPaused) {
+        state.occlusionPaused = true;
+        state.evalMetrics.occlusionEvents++;
+        DOM.occlusionBadge.classList.add("visible");
+        DOM.camDot.className = "dot paused";
+        if (state.hoveredEl) state.hoveredEl.classList.add("occlusion-paused");
+        logEvent("Occlusion-Backup aktiv: Kamera kurz verdeckt, letzte Markierung bleibt sicher erhalten.");
+      }
+      state.faceDetected = false; state.allLandmarksNorm = null; state.hasKeyLandmarks = false;
+      state.blinkCount = 0; BlinkUI.reset();
+      updateNeutralIndicatorVisuals(0, 0, now);
+    }
+    return;
+  }
+  if (state.occlusionPaused) {
+    state.occlusionPaused = false;
+    DOM.occlusionBadge.classList.remove("visible");
+    DOM.camDot.className = "dot live";
+    if (state.hoveredEl) state.hoveredEl.classList.remove("occlusion-paused");
+    logEvent("Gesicht wieder stabil erkannt – Steuerung fortgesetzt.");
+  }
+  state.lostFramesCount = 0; state.faceDetected = true;
+  const lm = results.faceLandmarks[0];
+  state.allLandmarksNorm = lm;
+  const aspect = updateCurrent4Points2D(lm);
+  const cur = state.currentPts;
+
+  if (!state.patientCleanMode) {
+    if (state.zoomLevel > 1.01) {
+      let minX = 1, minY = 1, maxX = 0, maxY = 0;
+      for (let i = 0; i < lm.length; i++) {
+        if (isIrisLandmarkIndex(i)) continue;
+        const px = lm[i].x, py = lm[i].y;
+        if (px < minX) minX = px; if (px > maxX) maxX = px; if (py < minY) minY = py; if (py > maxY) maxY = py;
+      }
+      state.faceBoundsNorm = { x: Math.max(0, minX - 0.02), y: Math.max(0, minY - 0.03), w: Math.min(1, (maxX - minX) + 0.04), h: Math.min(1, (maxY - minY) + 0.06) };
+    }
+    const kl = state.keyLandmarks;
+    kl[0].x = cur.nX; kl[0].y = cur.nY; kl[1].x = cur.bX; kl[1].y = cur.bY;
+    kl[2].x = cur.lX; kl[2].y = cur.lY; kl[3].x = cur.rX; kl[3].y = cur.rY;
+    state.hasKeyLandmarks = true;
+  }
+
+  let blinkL = 0, blinkR = 0;
+  if (results.faceBlendshapes && results.faceBlendshapes.length > 0) {
+    const cats = results.faceBlendshapes[0].categories;
+    for (let i = 0; i < cats.length; i++) {
+      if (cats[i].categoryName === "eyeBlinkLeft") blinkL = cats[i].score;
+      else if (cats[i].categoryName === "eyeBlinkRight") blinkR = cats[i].score;
+    }
+  }
+  state.blinkLeft = blinkL; state.blinkRight = blinkR;
+  processDoubleBlink(blinkL, blinkR, now);
+
+  if (!state.hasNeutralPose) { captureNeutralZeroPoint(); logEvent("4-Punkte-2D-Nullpunkt gesetzt."); }
+
+  const np = state.neutralPts, invSpan = 1.0 / Math.max(0.02, state.neutralSpan);
+  const eyeDx = (((cur.lX - np.lX) + (cur.rX - np.rX)) * 0.5) * invSpan;
+  const eyeDy = (((cur.lY - np.lY) + (cur.rY - np.rY)) * 0.5) * aspect * invSpan;
+  const noseDx = ((cur.nX - np.nX) * 0.65 + (cur.bX - np.bX) * 0.35) * invSpan;
+  const noseDy = ((cur.nY - np.nY) * 0.65 + (cur.bY - np.bY) * 0.35) * aspect * invSpan;
+
+  const normMoveX = state.poseMode === "strict2D" ? coherentPairDelta(eyeDx, noseDx) : (eyeDx + noseDx) * 0.5;
+  const normMoveY = state.poseMode === "strict2D" ? coherentPairDelta(eyeDy, noseDy) : (eyeDy + noseDy) * 0.5;
+  const rawEquivYawDeg = normMoveX * APP_META.spanToEquivDeg;
+  const rawEquivPitchDeg = normMoveY * APP_META.spanToEquivDeg;
+
+  let equivYawDeg = rawEquivYawDeg;
+  let equivPitchDeg = rawEquivPitchDeg;
+  state.highpassHoldReason = "";
+  if (state.highpassEnabled) {
+    const dtSec = state.lastHighpassTime > 0 ? Math.max(0.005, Math.min(0.20, (now - state.lastHighpassTime) / 1000)) : 0.033;
+    state.lastHighpassTime = now;
+    const freezeForBlink = state.controlMode === "free" && state.blinkCount === 1;
+    const slowForOuterHold = state.controlMode === "free" && state.holdIsLocked && Boolean(state.hoveredEl);
+    if (freezeForBlink) {
+      state.highpassHoldReason = "BLINK";
+    } else {
+      const tau = Math.max(0.8, state.highpassTauSec);
+      const scale = slowForOuterHold ? APP_META.highpassOuterHoldFactor : 1.0;
+      if (slowForOuterHold) state.highpassHoldReason = "HOLD";
+      const alpha = (1.0 - Math.exp(-dtSec / tau)) * scale;
+      state.highpassOffsetX += (rawEquivYawDeg - state.highpassOffsetX) * alpha;
+      state.highpassOffsetY += (rawEquivPitchDeg - state.highpassOffsetY) * alpha;
+    }
+    equivYawDeg = rawEquivYawDeg - state.highpassOffsetX;
+    equivPitchDeg = rawEquivPitchDeg - state.highpassOffsetY;
+  } else {
+    state.highpassOffsetX = 0;
+    state.highpassOffsetY = 0;
+    state.lastHighpassTime = now;
+  }
+
+  const angleStep = Math.hypot(equivYawDeg - state.prevEquivX, equivPitchDeg - state.prevEquivY);
+  state.prevEquivX = equivYawDeg; state.prevEquivY = equivPitchDeg;
+
+  if (angleStep < APP_META.stillAngleStepThreshold) {
+    if (state.stillSince === 0) state.stillSince = now;
+  } else {
+    state.stillSince = 0;
+  }
+  const stillMs = state.stillSince > 0 ? (now - state.stillSince) : 0;
+
+  if (state.autoDriftComp && angleStep < APP_META.stillAngleStepThreshold && state.highpassHoldReason !== "BLINK" && !state.manualPaused && !isBlockingModalOpen()) {
+    if (state.controlMode === "step") {
+      if (state.stepArmed && state.stepPendingDir === null) {
+        const withinSoftBand = Math.abs(equivYawDeg) < state.stepThresholdDeg * 0.78 && Math.abs(equivPitchDeg) < state.stepThresholdDeg * 0.70;
+        if (withinSoftBand && stillMs >= 900) {
+          softBlendNeutralTowardCurrent(0.015);
+        } else if (Math.abs(equivYawDeg) < 1.5 && Math.abs(equivPitchDeg) < 1.3) {
+          softBlendNeutralTowardCurrent(0.004);
+        }
+      } else if (!state.stepArmed && stillMs >= 450) {
+        softBlendNeutralTowardCurrent(0.012);
+      }
+    } else {
+      if (stillMs >= state.stillReleaseMs && Math.abs(equivYawDeg) < 2.5 && Math.abs(equivPitchDeg) < 2.2) {
+        softBlendNeutralTowardCurrent(0.006);
+      } else if (Math.abs(equivYawDeg) < 1.2 && Math.abs(equivPitchDeg) < 1.0) {
+        softBlendNeutralTowardCurrent(0.003);
+      }
+    }
+  }
+
+  const eulerStr = !state.patientCleanMode ? `${equivYawDeg >= 0 ? "+" : ""}${equivYawDeg.toFixed(1)}° / ${equivPitchDeg >= 0 ? "+" : ""}${equivPitchDeg.toFixed(1)}° / ${cur.rollDeg.toFixed(1)}°` : "";
+  const blinkStr = !state.patientCleanMode ? `${Math.round(blinkL * 100)}% / ${Math.round(blinkR * 100)}% • ${state.blinkCount}/2 Blinzler` : "";
+
+  if (state.manualPaused || isBlockingModalOpen()) {
+    updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now);
+    if (!state.patientCleanMode) writeTelemetryThrottled(now, eulerStr, isBlockingModalOpen() ? "PAUSE (MODAL OFFEN)" : "PAUSE (HAND-HOLDING)", blinkStr);
+    return;
+  }
+
+  if (state.controlMode === "step") {
+    if (state.confirmOverlayOpen) {
+      ensureStepFocusInitialized(now);
+      updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now);
+      return;
+    }
+    processStepModeNavigation(equivYawDeg, equivPitchDeg, now);
+    updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now);
+    if (!state.patientCleanMode) writeTelemetryThrottled(now, eulerStr, `SCHRITT • ${state.stepArmed ? "BEREIT" : "MITTE/RUHE"}`, blinkStr);
+    return;
+  }
+
+  const rawDx = equivYawDeg * 1.40, rawDy = equivPitchDeg * 1.40;
+  const activeRadius = Math.max(0, state.poseDeadzone) * state.holdRadiusFactor;
+  const offX = rawDx - state.holdAnchorX, offY = rawDy - state.holdAnchorY;
+  const offDist = Math.hypot(offX, offY);
+  if (offDist > activeRadius) {
+    const step = offDist - activeRadius;
+    state.holdAnchorX += (offX / offDist) * step;
+    state.holdAnchorY += (offY / offDist) * step;
+    state.holdLastMoveTime = now; state.holdIsLocked = false;
+    state.holdRadiusFactor = Math.max(0.75, state.holdRadiusFactor - 0.08);
+  } else if ((now - state.holdLastMoveTime) > 160) {
+    state.holdIsLocked = true;
+    state.holdRadiusFactor = Math.min(1.15, state.holdRadiusFactor + 0.04);
+  }
+  DOM.gazeCursor.classList.toggle("is-hold-locked", state.holdIsLocked);
+  updateNeutralIndicatorVisuals(equivYawDeg, equivPitchDeg, now);
+  const normDx = state.holdAnchorX, normDy = state.holdAnchorY;
+  const holdTag = state.highpassHoldReason === "BLINK" ? "HP-FREEZE" : (state.highpassHoldReason === "HOLD" ? "HP-HALT" : (state.holdIsLocked ? "RUHE-HALT" : "BEWEGUNG"));
+  if (!state.patientCleanMode) writeTelemetryThrottled(now, eulerStr, `${holdTag} • ${normDx.toFixed(1)}, ${normDy.toFixed(1)}`, blinkStr);
+
+  const nonLinearX = Math.sign(normDx) * Math.pow(Math.abs(normDx) / 10.0, state.accelCurve) * 10.0;
+  const nonLinearY = Math.sign(normDy) * Math.pow(Math.abs(normDy) / 10.0, state.accelCurve) * 10.0;
+  const halfW = Math.max(140, window.innerWidth * 0.5 - 24), halfH = Math.max(140, window.innerHeight * 0.5 - 24);
+  const clampedX = Math.max(24, Math.min(window.innerWidth - 24, window.innerWidth * 0.5 + (nonLinearX / 15.0) * halfW * state.headGain));
+  const clampedY = Math.max(24, Math.min(window.innerHeight - 24, window.innerHeight * 0.5 + (nonLinearY / 15.0) * halfH * state.headGain * state.pitchBoost));
+  const smoothX = filterX.filter(clampedX, now), smoothY = filterY.filter(clampedY, now);
+  if (Math.hypot(smoothX - state.gazeX, smoothY - state.gazeY) > APP_META.cursorSubPixelDeadzone) {
+    state.gazeX = smoothX; state.gazeY = smoothY;
+  }
+}
+
+function updateViewCrop() {
+  const z = state.zoomLevel;
+  if (z <= 1.01) { state.viewCrop = { x: 0, y: 0, w: 1, h: 1 }; return; }
+  const cropW = 1 / z, cropH = 1 / z;
+  const cx = state.faceDetected ? 1 - (state.faceBoundsNorm.x + state.faceBoundsNorm.w * 0.5) : 0.5;
+  const cy = state.faceDetected ? state.faceBoundsNorm.y + state.faceBoundsNorm.h * 0.5 : 0.5;
+  state.viewCrop = { x: Math.max(0, Math.min(1 - cropW, cx - cropW * 0.5)), y: Math.max(0, Math.min(1 - cropH, cy - cropH * 0.5)), w: cropW, h: cropH };
+}
+
+const ptTmp = { cx: 0, cy: 0 };
+function normViewToCanvas(nx, ny, out = ptTmp) {
+  const vc = state.viewCrop;
+  out.cx = ((nx - vc.x) / vc.w) * DOM.canvas.width; out.cy = ((ny - vc.y) / vc.h) * DOM.canvas.height;
+  return out;
+}
+
+/* === 4. UI RENDER & NAVIGATION === */
+function refreshTargetRects() {
+  const targets = document.querySelectorAll(".gaze-target");
+  const allRects = [], commRects = [];
+  for (let i = 0; i < targets.length; i++) {
+    const el = targets[i], r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
+    if (el.id === "btnUndoLastSelection") continue;
+    const entry = { el, rect: r, cx: r.left + r.width * 0.5, cy: r.top + r.height * 0.5, w: r.width, h: r.height };
+    allRects.push(entry);
+    if (el.classList.contains("comm-tile") || el.id === "btnQuickDyspnea") commRects.push(entry);
+  }
+  state.cachedRects = allRects; state.cachedCommRects = commRects; state.rectsDirty = false;
+}
+
+function buildPainStepDots(step) {
+  if (!step) return "";
+  let html = `<span class="pain-step-dots" aria-hidden="true">`;
+  for (let s = 1; s <= 3; s++) {
+    const cls = s < step ? "pain-step-dot done" : (s === step ? "pain-step-dot active" : "pain-step-dot");
+    html += `<span class="${cls}"></span>`;
+  }
+  html += `</span>`;
+  return html;
+}
+
+function renderActiveGrid() {
+  /* PAT-08: Oberen Luftnot-Streifen in Triage und im Atem-Untermenü ausblenden */
+  DOM.btnQuickDyspnea.style.display = (state.triageMode || state.activeMenu === "breathing") ? "none" : "flex";
+  if (state.triageMode) {
+    const pair = TRIAGE_PAIRS[state.triagePair] || TRIAGE_PAIRS.yesno;
+    DOM.commSectionTitle.textContent = "Notfall-Ein-Blick-Modus (2 Kacheln)";
+    DOM.triageBar.classList.add("open");
+    DOM.submenuBar.classList.remove("open", "is-pain-flow");
+    DOM.painScalePanel.classList.remove("open");
+    DOM.dynamicCommGrid.classList.add("triage-grid");
+    DOM.dynamicCommGrid.innerHTML = pair.map(item =>
+      `<div class="comm-tile tone-${item.tone} gaze-target" data-label="${item.label}" data-speak="${item.speak}" data-icon="${item.icon}">${ICONS[item.icon] || ""}<div class="label">${item.label}</div></div>`
+    ).join("");
+  } else {
+    DOM.triageBar.classList.remove("open");
+    DOM.dynamicCommGrid.classList.remove("triage-grid");
+    const menu = MENUS[state.activeMenu] || MENUS.main;
+    let displayTitle = menu.title;
+    if (state.activeMenu === "painIntensity" && state.painDraft.locLabel) {
+      displayTitle = `${state.painDraft.locLabel} – Wie stark?`;
+    } else if (state.activeMenu === "painChar" && state.painDraft.locLabel) {
+      displayTitle = `${state.painDraft.locLabel} (${state.painDraft.nrsRangeText || "NRS"}) – Art?`;
+    }
+    DOM.commSectionTitle.textContent = state.activeMenu === "main" ? menu.title : `Untermenü: ${displayTitle}`;
+    DOM.submenuTitle.innerHTML = `<span class="submenu-text-label">${displayTitle}</span> ${buildPainStepDots(menu.painStep)}`;
+    DOM.submenuBar.classList.toggle("open", state.activeMenu !== "main");
+    DOM.submenuBar.classList.toggle("is-pain-flow", Boolean(menu.painStep));
+    DOM.painScalePanel.classList.toggle("open", state.activeMenu === "pain");
+    DOM.dynamicCommGrid.innerHTML = menu.items.map(item => {
+      const isBack = Boolean(item.action && item.action.startsWith("back"));
+      const cls = isBack ? "comm-tile back-tile gaze-target" : `comm-tile tone-${item.tone} gaze-target`;
+      const badge = item.hasSubmenu ? `<span class="tile-badge-sub" aria-hidden="true">${SUBMENU_BADGE_SVG}</span>` : "";
+      const subNum = item.subNum ? `<div class="sub-num">${item.subNum}</div>` : "";
+      return `<div class="${cls}" data-label="${item.label}" data-speak="${item.speak || item.label}" data-icon="${item.icon || ""}" data-submenu="${item.submenu || ""}" data-action="${item.action || ""}" data-pain-loc="${item.painLoc ? "1" : ""}" data-pain-int="${item.painInt ? "1" : ""}" data-nrs-val="${item.nrsVal !== undefined ? item.nrsVal : ""}" data-nrs-range="${item.subNum || ""}" data-pain-char="${item.painCharVal || ""}">${badge}${ICONS[item.icon] || ""}<div class="label">${item.label}</div>${subNum}</div>`;
+    }).join("");
+  }
+  DOM.dynamicCommGrid.querySelectorAll(".comm-tile").forEach(el => {
+    el.addEventListener("click", () => triggerTarget(el, performance.now(), "Touch/Klick"));
+  });
+  state.hoveredEl = null; state.candidateEl = null; state.hoverStart = null;
+  state.dwellTriggeredForCurrentHover = false; state.blinkCount = 0; state.rectsDirty = true;
+  BlinkUI.reset(); DOM.gazeProgressCircle.style.strokeDashoffset = 138;
+  requestAnimationFrame(() => {
+    refreshTargetRects();
+    if (state.controlMode === "step" && !state.confirmOverlayOpen) {
+      state.stepLockedUntil = performance.now() + 350; state.stepArmed = true; state.stepPendingDir = null;
+      state.lastStepHudState = ""; ensureStepFocusInitialized(performance.now());
+    }
+    syncCompactAndDrawerUI();
+  });
+}
+
+function renderMenu(menuKey) {
+  state.triageMode = false;
+  state.activeMenu = menuKey;
+  renderActiveGrid();
+}
+
+const triPts = [{ cx: 0, cy: 0 }, { cx: 0, cy: 0 }, { cx: 0, cy: 0 }, { cx: 0, cy: 0 }];
+function renderDebugCanvas() {
+  if (state.patientCleanMode) return;
+  const cw = DOM.canvas.width, ch = DOM.canvas.height;
+  if (DOM.video.readyState >= 2) {
+    const vw = DOM.video.videoWidth || 640, vh = DOM.video.videoHeight || 480, vc = state.viewCrop;
+    ctx.save(); ctx.translate(cw, 0); ctx.scale(-1, 1);
+    ctx.drawImage(DOM.video, (1 - (vc.x + vc.w)) * vw, vc.y * vh, vc.w * vw, vc.h * vh, 0, 0, cw, ch);
+    ctx.restore();
+  } else { ctx.fillStyle = "#05080D"; ctx.fillRect(0, 0, cw, ch); }
+  if (!state.faceDetected) {
+    ctx.fillStyle = "rgba(11, 15, 23, 0.72)"; ctx.fillRect(0, ch - 38, cw, 38);
+    ctx.fillStyle = "#FACC15"; ctx.font = "bold 13px sans-serif";
+    ctx.fillText(state.occlusionPaused ? "Kamera verdeckt – Backup aktiv..." : "Suche Gesicht im Kamerabild...", 14, ch - 14);
+    return;
+  }
+  if (state.showFullMesh && state.allLandmarksNorm) {
+    const lm = state.allLandmarksNorm;
+    for (let i = 0; i < lm.length; i += 2) {
+      normViewToCanvas(1 - lm[i].x, lm[i].y, ptTmp);
+      ctx.fillStyle = isIrisLandmarkIndex(i) ? "rgba(148, 163, 184, 0.35)" : "rgba(56, 189, 248, 0.35)";
+      ctx.fillRect(ptTmp.cx - 1, ptTmp.cy - 1, 2, 2);
+    }
+  }
+  if (state.hasKeyLandmarks) {
+    for (let i = 0; i < 4; i++) normViewToCanvas(state.keyLandmarks[i].x, state.keyLandmarks[i].y, triPts[i]);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.58)"; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(triPts[2].cx, triPts[2].cy); ctx.lineTo(triPts[3].cx, triPts[3].cy);
+    ctx.lineTo(triPts[1].cx, triPts[1].cy); ctx.lineTo(triPts[2].cx, triPts[2].cy);
+    ctx.moveTo(triPts[0].cx, triPts[0].cy); ctx.lineTo(triPts[1].cx, triPts[1].cy);
+    ctx.stroke();
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath(); ctx.arc(triPts[i].cx, triPts[i].cy, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = state.keyLandmarks[i].color; ctx.fill();
+      ctx.strokeStyle = "#0B0F17"; ctx.lineWidth = 1.3; ctx.stroke();
+    }
+  }
+}
+
+/* === 5. AUDIO / TTS === */
+function speakGerman(text, forceSpeak = false) {
+  if (state.dryRun && !forceSpeak) return;
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+    const utt = new SpeechSynthesisUtterance(text); utt.lang = "de-DE"; utt.rate = 0.95;
+    window.speechSynthesis.speak(utt);
+  }
+}
+
+function finalizeSelection(displayLabel, speakText, iconKey, now, source) {
+  state.hitCounter++;
+  if (state.focusEnterTime > 0 && now > state.focusEnterTime) {
+    state.evalMetrics.hitDurationsMs.push(Math.round(now - state.focusEnterTime));
+  }
+  if (state.poseMode === "strict2D") state.evalMetrics.hitsStrict2D++;
+  else state.evalMetrics.hitsMean2D++;
+
+  state.recentRequests.unshift(displayLabel);
+  if (state.recentRequests.length > 3) state.recentRequests.length = 3;
+  state.lastConfirmedEntry = displayLabel;
+
+  DOM.selectedBannerText.textContent = `Auswahl: ${displayLabel}`;
+  DOM.selectedBanner.classList.add("visible");
+  state.rectsDirty = true;
+  speakGerman(speakText);
+  showConfirmOverlay(iconKey, displayLabel);
+  logEvent(`AUSGELÖST (#${state.hitCounter} / ${source}): „${displayLabel}“`);
+  if (source === "Dwell") state.dwellTriggeredForCurrentHover = true;
+  state.hoverStart = null;
+  DOM.gazeProgressCircle.style.strokeDashoffset = 138;
+}
+
+function triggerTarget(hitTarget, now, source = "2×-Blinzeln") {
+  if (state.manualPaused || isBlockingModalOpen()) return;
+  const action = hitTarget.dataset.action || "";
+  if (action === "undoLast") { undoLastSelection(); return; }
+  if (state.confirmOverlayOpen) return;
+
+  const label = hitTarget.dataset.label || "Ziel";
+  const speakBase = hitTarget.dataset.speak || label;
+  const iconKey = hitTarget.dataset.icon || "check";
+  const submenu = hitTarget.dataset.submenu || "";
+  const isPainLoc = hitTarget.dataset.painLoc === "1";
+  const isPainInt = hitTarget.dataset.painInt === "1";
+  const painCharVal = hitTarget.dataset.painChar || "";
+
+  hitTarget.classList.add("gaze-triggered");
+  setTimeout(() => hitTarget.classList.remove("gaze-triggered"), 600);
+
+  if (action === "back") { renderMenu("main"); return; }
+  if (action === "backPainLoc") { renderMenu("pain"); return; }
+  if (action === "backPainInt") { renderMenu("painIntensity"); return; }
+  if (submenu) { renderMenu(submenu); return; }
+
+  if (isPainLoc) {
+    state.painDraft = { locLabel: label, locSpeak: speakBase, locIcon: iconKey, nrsVal: state.lastPainNrs, nrsRangeText: "" };
+    renderMenu("painIntensity");
+    return;
+  }
+
+  if (isPainInt) {
+    const nrsNum = parseInt(hitTarget.dataset.nrsVal, 10);
+    const nrsRange = hitTarget.dataset.nrsRange || `${nrsNum}/10`;
+    state.painDraft.nrsVal = isNaN(nrsNum) ? null : nrsNum;
+    state.painDraft.nrsRangeText = nrsRange;
+    if (state.painDraft.nrsVal !== null) {
+      state.lastPainNrs = state.painDraft.nrsVal;
+      syncPainScaleUI();
+    }
+    renderMenu("painChar");
+    return;
+  }
+
+  if (painCharVal) {
+    const charChoice = painCharVal === "__NONE__" ? null : painCharVal;
+    state.lastPainChar = charChoice;
+    syncPainScaleUI();
+    const locLabel = state.painDraft.locLabel || "Schmerz";
+    const locSpeak = state.painDraft.locSpeak || "Ich habe Schmerzen.";
+    const locIcon = state.painDraft.locIcon || "pain";
+    const uiDetails = [];
+    const speakDetails = [];
+    if (state.lastPainNrs !== null) {
+      uiDetails.push(`NRS ${state.painDraft.nrsRangeText || (state.lastPainNrs + "/10")}`);
+      speakDetails.push(`Stärke ${state.lastPainNrs} von 10`);
+    }
+    if (charChoice) {
+      uiDetails.push(charChoice);
+      speakDetails.push(charChoice);
+    }
+    const displayLabel = uiDetails.length ? `${locLabel} – ${uiDetails.join(", ")}` : locLabel;
+    const speakText = speakDetails.length ? `${locSpeak} (${speakDetails.join(", ")})` : locSpeak;
+    renderMenu("main");
+    finalizeSelection(displayLabel, speakText, locIcon, now, source);
+    return;
+  }
+
+  finalizeSelection(label, speakBase, iconKey, now, source);
+}
+
+function exportAnonymizedEvaluation() {
+  const m = state.evalMetrics;
+  const avgMs = m.hitDurationsMs.length
+    ? Math.round(m.hitDurationsMs.reduce((a, b) => a + b, 0) / m.hitDurationsMs.length)
+    : 0;
+  const payload = {
+    appVersion: APP_META.version,
+    exportTimestamp: new Date().toISOString(),
+    sessionStartIso: m.sessionStartIso,
+    trackingModeCurrent: state.poseMode,
+    highpassEnabled: state.highpassEnabled,
+    highpassTauSec: state.highpassTauSec,
+    delegateCurrent: state.mpDelegate,
+    totalSelections: state.hitCounter,
+    averageHitDurationMs: avgMs,
+    doubleBlinkStarts: m.blinkStarts,
+    doubleBlinkAborts: m.blinkAborts,
+    doubleBlinkAbortRatePct: m.blinkStarts > 0 ? Math.round((m.blinkAborts / m.blinkStarts) * 100) : 0,
+    recenterCount: m.recenterCount,
+    stepAutoReleaseCount: m.stepAutoReleaseCount,
+    cpuWatchdogFallbacks: m.watchdogFallbacks,
+    occlusionEvents: m.occlusionEvents,
+    hitsByMode: { strict2D: m.hitsStrict2D, mean2D: m.hitsMean2D },
+    privacyNotice: "Anonymisierte Sitzungs-Telemetrie ohne personenbezogene Patientendaten."
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `ICU-Speak_Eval_${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  logEvent("Anonymisierter Evaluations-Export (JSON) heruntergeladen.");
+}
+
+function updateCursorAndDwell(now) {
+  if (state.manualPaused || isBlockingModalOpen()) { DOM.gazeProgressCircle.style.strokeDashoffset = 138; return; }
+  if (state.controlMode === "step") {
+    ensureStepFocusInitialized(now); DOM.gazeProgressCircle.style.strokeDashoffset = 138; return;
+  }
+  if (state.occlusionPaused) return;
+  if (Math.abs(state.gazeX - state.lastRenderedGazeX) >= 0.4 || Math.abs(state.gazeY - state.lastRenderedGazeY) >= 0.4) {
+    DOM.gazeCursor.style.transform = `translate3d(${state.gazeX.toFixed(1)}px, ${state.gazeY.toFixed(1)}px, 0)`;
+    state.lastRenderedGazeX = state.gazeX; state.lastRenderedGazeY = state.gazeY;
+  }
+  if (state.rectsDirty) refreshTargetRects();
+  let rawHitTarget = null;
+  if (state.confirmOverlayOpen) {
+    /* PAT-07: Bei offenem Bestätigungs-Overlay ist ausschließlich Rückgängig aktiv */
+    rawHitTarget = DOM.btnUndoLastSelection;
+  } else {
+    if (state.hoveredEl && state.hysteresisPx > 0) {
+      const item = state.cachedRects.find(x => x.el === state.hoveredEl);
+      if (item && item.rect.width > 0) {
+        const h = state.hysteresisPx, r = item.rect;
+        if (state.gazeX >= r.left - h && state.gazeX <= r.right + h && state.gazeY >= r.top - h && state.gazeY <= r.bottom + h) rawHitTarget = state.hoveredEl;
+      }
+    }
+    if (!rawHitTarget) {
+      for (let i = 0; i < state.cachedRects.length; i++) {
+        const r = state.cachedRects[i].rect;
+        if (r.width > 0 && state.gazeX >= r.left && state.gazeX <= r.right && state.gazeY >= r.top && state.gazeY <= r.bottom) { rawHitTarget = state.cachedRects[i].el; break; }
+      }
+    }
+  }
+  if (rawHitTarget !== state.hoveredEl) {
+    if (rawHitTarget !== state.candidateEl) { state.candidateEl = rawHitTarget; state.candidateSince = now; }
+    else if ((now - state.candidateSince) >= state.focusDebounceMs) setFocusedTileDirectly(rawHitTarget, now, true);
+  } else {
+    state.candidateEl = null;
+    if (state.hoveredEl && state.dwellEnabled && !state.dwellTriggeredForCurrentHover && !state.confirmOverlayOpen) {
+      if (!state.hoverStart) state.hoverStart = now;
+      const progress = Math.min(1, (now - state.hoverStart) / state.dwellDuration);
+      DOM.gazeProgressCircle.style.strokeDashoffset = 138 * (1 - progress);
+      if (progress >= 1) triggerTarget(state.hoveredEl, now, "Dwell");
+    } else DOM.gazeProgressCircle.style.strokeDashoffset = 138;
+  }
+}
+
+let fpsFrames = 0, fpsLastTime = performance.now();
+function processFrame(now, token) {
+  if (!state.running || token !== state.loopToken) return;
+  if (DOM.video.readyState >= 2 && DOM.video.currentTime !== state.lastVideoTime) {
+    state.lastVideoTime = DOM.video.currentTime;
+    if (state.mpReady && state.faceLandmarker && !state.mpSwitching) {
+      const tStart = performance.now();
+      try {
+        const results = state.faceLandmarker.detectForVideo(DOM.video, now);
+        const detectMs = performance.now() - tStart;
+        if (detectMs > APP_META.slowFrameThresholdMs && state.mpDelegate === "GPU" && !state.autoSwitchedToCpu) {
+          state.slowFramesStreak++;
+          if (state.slowFramesStreak >= APP_META.slowFrameLimit) {
+            state.autoSwitchedToCpu = true; state.evalMetrics.watchdogFallbacks++;
+            logEvent("Watchdog: GPU langsam – wechsle auf CPU.");
+            initMediaPipeFaceLandmarker("CPU");
+          }
+        } else state.slowFramesStreak = 0;
+        processMediaPipeResults(results, now);
+      } catch (err) { logEvent(`Tracking-Fehler abgefangen: ${err.message || err}`); }
+    }
+    if (!state.patientCleanMode) { updateViewCrop(); renderDebugCanvas(); }
+    fpsFrames++;
+  }
+  updateCursorAndDwell(now);
+  if (now - fpsLastTime >= 1000) {
+    if (!state.patientCleanMode) DOM.fpsCounter.textContent = `${fpsFrames} FPS (${state.mpDelegate})`;
+    fpsFrames = 0; fpsLastTime = now;
+  }
+  state.rafId = requestAnimationFrame((t) => processFrame(t, token));
+}
+
+/* === 6. RESET & STORAGE === */
+function captureNeutralZeroPoint(showVisualFeedback = false) {
+  const cur = state.currentPts, np = state.neutralPts;
+  np.nX = cur.nX; np.nY = cur.nY; np.bX = cur.bX; np.bY = cur.bY;
+  np.lX = cur.lX; np.lY = cur.lY; np.rX = cur.rX; np.rY = cur.rY;
+  state.neutralSpan = Math.max(0.02, cur.span); state.hasNeutralPose = true;
+  state.highpassOffsetX = 0; state.highpassOffsetY = 0; state.lastHighpassTime = performance.now(); state.highpassHoldReason = "";
+  state.prevEquivX = 0; state.prevEquivY = 0; state.stillSince = 0;
+  state.holdAnchorX = 0; state.holdAnchorY = 0; state.holdIsLocked = true; state.holdRadiusFactor = 1.15;
+  state.stepArmed = true; state.stepPendingDir = null; state.stepCenterSince = 0;
+  state.stepPeakAbsYaw = 0; state.stepPeakAbsPitch = 0;
+  state.lastStepHudState = ""; state.lastNeutralUiState = "";
+  state.gazeX = window.innerWidth / 2; state.gazeY = window.innerHeight / 2;
+  filterX.reset(); filterY.reset();
+  updateStepHudVisuals(null, performance.now());
+  updateNeutralIndicatorVisuals(0, 0, performance.now());
+  syncCursorVisibility();
+  if (showVisualFeedback) {
+    clearTimeout(state.zeroFlashTimer);
+    DOM.btnInstantZero.innerHTML = "<span>✓ Mitte gesetzt</span>";
+    DOM.btnInstantZero.classList.add("just-zeroed");
+    DOM.btnNeutralRingZero.classList.add("flash-zero");
+    DOM.btnCompactZero.classList.add("is-active");
+    state.zeroFlashTimer = setTimeout(() => {
+      DOM.btnInstantZero.innerHTML = `${CROSSHAIR_SVG}<span>Mitte hier</span>`;
+      DOM.btnInstantZero.classList.remove("just-zeroed");
+      DOM.btnNeutralRingZero.classList.remove("flash-zero");
+      DOM.btnCompactZero.classList.remove("is-active");
+    }, 900);
+  }
+}
+
+function triggerInstantZero(sourceLabel) {
+  state.evalMetrics.recenterCount++;
+  captureNeutralZeroPoint(true);
+  logEvent(`Sofort-Nullung (${sourceLabel}): Neue Neutralposition & Hochpass zurückgesetzt.`);
+}
+
+function toggleControlMode() {
+  const now = performance.now();
+  state.controlMode = state.controlMode === "free" ? "step" : "free";
+  state.candidateEl = null; state.blinkCount = 0; state.dwellTriggeredForCurrentHover = false; BlinkUI.reset();
+  state.highpassOffsetX = 0; state.highpassOffsetY = 0; state.lastHighpassTime = now; state.highpassHoldReason = "";
+  if (state.controlMode === "step") {
+    state.stepArmed = true; state.stepLockedUntil = now + 250; state.lastStepHudState = ""; state.stillSince = 0;
+    ensureStepFocusInitialized(now); updateStepHudVisuals(null, now);
+  } else {
+    state.holdAnchorX = 0; state.holdAnchorY = 0; state.holdIsLocked = true;
+    state.gazeX = window.innerWidth / 2; state.gazeY = window.innerHeight / 2;
+    filterX.reset(); filterY.reset();
+  }
+  syncControlModeUI();
+}
+
+function openResetModal() { closeCareDrawer(); clearPendingInputForModal(); DOM.resetConfirmModal.classList.add("open"); }
+function closeResetModal() { DOM.resetConfirmModal.classList.remove("open"); state.rectsDirty = true; }
+
+function executeSessionReset() {
+  closeResetModal();
+  closeCareDrawer();
+  closeOnboardingModal();
+  hideConfirmOverlay();
+  setManualPaused(false);
+  if (state.orientationLocked && screen.orientation && typeof screen.orientation.unlock === "function") {
+    try { screen.orientation.unlock(); } catch {}
+    state.orientationLocked = false;
+    DOM.drawerOrientStatus.textContent = "Ausrichtung: Frei";
+    DOM.btnDrawerOrientLock.textContent = "Ausrichtung sperren";
+    DOM.btnDrawerOrientLock.classList.remove("active-toggle");
+  }
+  if ("speechSynthesis" in window) {
+    try { window.speechSynthesis.cancel(); } catch {}
+  }
+  stopCameraCleanly();
+
+  state.hitCounter = 0; state.recentRequests = []; state.lastPainNrs = null; state.lastPainChar = null;
+  state.painDraft = { locLabel: "", locSpeak: "", locIcon: "pain", nrsVal: null, nrsRangeText: "" };
+  state.lastConfirmedEntry = null;
+  state.triageMode = false; state.triagePair = "yesno"; state.occlusionPaused = false; state.stillSince = 0;
+  DOM.btnTriagePairSwitch.textContent = TRIAGE_PAIR_LABELS.yesno;
+
+  state.highpassEnabled = APP_META.defaultHighpassEnabled;
+  state.highpassTauSec = APP_META.defaultHighpassTauSec;
+  state.highpassOffsetX = 0; state.highpassOffsetY = 0; state.lastHighpassTime = 0; state.highpassHoldReason = "";
+  DOM.btnHighpassToggle.textContent = "Relativ-Hochpass: AN";
+  DOM.btnHighpassToggle.classList.add("active-toggle");
+  DOM.sliderHighpassTau.value = String(APP_META.defaultHighpassTauSec);
+  DOM.valHighpassTau.textContent = `${APP_META.defaultHighpassTauSec.toFixed(1)} s`;
+  DOM.occlusionBadge.classList.remove("visible");
+
+  state.controlMode = "free"; state.headGain = APP_META.defaultHeadGain; syncSensitivityUI();
+  state.poseDeadzone = APP_META.defaultHoldDeadzone; DOM.sliderPoseDeadzone.value = String(APP_META.defaultHoldDeadzone); DOM.valPoseDeadzone.textContent = APP_META.defaultHoldDeadzone.toFixed(2);
+  state.stepThresholdDeg = APP_META.defaultStepThresholdDeg; DOM.sliderStepThreshold.value = String(APP_META.defaultStepThresholdDeg); DOM.valStepThreshold.textContent = `${APP_META.defaultStepThresholdDeg.toFixed(1)}°`;
+  state.stepReturnRatio = APP_META.defaultStepReturnRatio; DOM.sliderStepReturnRatio.value = String(Math.round(APP_META.defaultStepReturnRatio * 100)); DOM.valStepReturnRatio.textContent = `${Math.round(APP_META.defaultStepReturnRatio * 100)} %`;
+  state.stillReleaseMs = APP_META.defaultStillReleaseMs; DOM.sliderStillReleaseMs.value = String(APP_META.defaultStillReleaseMs); DOM.valStillReleaseMs.textContent = `${APP_META.defaultStillReleaseMs} ms`;
+  state.hysteresisPx = APP_META.defaultHysteresisPx; DOM.sliderHysteresisPx.value = String(APP_META.defaultHysteresisPx); DOM.valHysteresisPx.textContent = `${APP_META.defaultHysteresisPx} px`;
+  state.focusDebounceMs = APP_META.defaultFocusDebounceMs; DOM.sliderFocusDebounceMs.value = String(APP_META.defaultFocusDebounceMs); DOM.valFocusDebounceMs.textContent = `${APP_META.defaultFocusDebounceMs} ms`;
+  state.zoomLevel = 1.0; DOM.sliderZoomLevel.value = "1.0"; DOM.valZoomLevel.textContent = "1.0x (Vollbild)";
+  state.accelCurve = APP_META.defaultAccelCurve; DOM.sliderAccelCurve.value = String(APP_META.defaultAccelCurve); DOM.valAccelCurve.textContent = `${APP_META.defaultAccelCurve.toFixed(2)}x`;
+  state.pitchBoost = APP_META.defaultPitchBoost; DOM.sliderPitchBoost.value = String(APP_META.defaultPitchBoost); DOM.valPitchBoost.textContent = `${APP_META.defaultPitchBoost.toFixed(2)}x`;
+  state.stabilize = APP_META.defaultStabilize; DOM.sliderStabilize.value = String(APP_META.defaultStabilize); DOM.valStabilize.textContent = APP_META.defaultStabilize.toFixed(2); updateFilterParams();
+  state.dwellDuration = APP_META.defaultDwellDurationMs; DOM.sliderDwell.value = String(APP_META.defaultDwellDurationMs); DOM.valDwell.textContent = `${APP_META.defaultDwellDurationMs} ms`;
+  state.dwellEnabled = false; DOM.btnDwellToggle.textContent = "Dwell-Klick: AUS"; DOM.btnDwellToggle.classList.remove("active-toggle");
+  state.blinkConfirmEnabled = true; DOM.btnBlinkToggle.textContent = "2×-Blinzeln: AN"; DOM.btnBlinkToggle.classList.add("active-toggle");
+
+  state.dryRun = APP_META.defaultDryRun;
+  syncAudioModeUI();
+
+  state.poseMode = "strict2D"; DOM.btnPoseMixMode.textContent = "Tracking: 4-Pkt 2D (Streng)";
+  state.autoDriftComp = true; DOM.btnAutoDriftToggle.textContent = "Auto-Kissen-Drift: AN"; DOM.btnAutoDriftToggle.classList.add("active-toggle");
+  state.showFullMesh = !isMobileDevice; syncMeshButton();
+  state.blinkWindowMs = APP_META.defaultBlinkWindowMs; localStorage.removeItem(STORAGE_KEY_BLINK_WINDOW);
+  DOM.sliderBlinkWindow.value = String(APP_META.defaultBlinkWindowMs); DOM.valBlinkWindow.textContent = `${APP_META.defaultBlinkWindowMs} ms`;
+  state.evalMetrics = { sessionStartIso: new Date().toISOString(), hitDurationsMs: [], blinkStarts: 0, blinkAborts: 0, recenterCount: 0, stepAutoReleaseCount: 0, watchdogFallbacks: 0, occlusionEvents: 0, hitsStrict2D: 0, hitsMean2D: 0 };
+
+  state.logEntries = [];
+  DOM.eventLog.textContent = "";
+  DOM.selectedBannerText.textContent = "Letzte Auswahl: –";
+  DOM.selectedBanner.classList.remove("visible");
+
+  syncPainScaleUI(); BlinkUI.reset(); DOM.gazeProgressCircle.style.strokeDashoffset = 138;
+  core2DStabilizer.reset();
+  state.rectsDirty = true; syncControlModeUI(); renderMenu("main"); captureNeutralZeroPoint(false);
+  logEvent("Patientenwechsel-Reset abgeschlossen (Protokoll, Wünsche, Schmerzskala, Audio, Kamera & Wake-Lock zurückgesetzt).");
+}
+
+const markRectsDirty = () => { state.rectsDirty = true; };
+window.addEventListener("resize", markRectsDirty);
+window.addEventListener("scroll", markRectsDirty, { passive: true });
+window.addEventListener("orientationchange", markRectsDirty);
+
+document.getElementById("btnStartCamera").addEventListener("click", () => startCamera(DOM.cameraSelect.value || null));
+DOM.cameraSelect.addEventListener("change", () => { if (state.running && DOM.cameraSelect.value) startCamera(DOM.cameraSelect.value); });
+DOM.btnDelegateToggle.addEventListener("click", async () => {
+  const next = state.mpDelegate === "GPU" ? "CPU" : "GPU";
+  state.autoSwitchedToCpu = (next === "CPU");
+  await initMediaPipeFaceLandmarker(next);
+});
+document.getElementById("btnCenterHead").addEventListener("click", () => triggerInstantZero("Header"));
+document.getElementById("btnCenterHeadSecondary").addEventListener("click", () => triggerInstantZero("Debug-Panel"));
+DOM.btnInstantZero.addEventListener("click", () => triggerInstantZero("Mitte-hier-Button"));
+DOM.btnNeutralRingZero.addEventListener("click", () => triggerInstantZero("Zentrums-Ring"));
+DOM.btnDismissCameraAlert.addEventListener("click", hidePatientCameraAlert);
+DOM.btnUndoLastSelection.addEventListener("click", undoLastSelection);
+DOM.confirmOverlay.addEventListener("click", (e) => { if (e.target === DOM.confirmOverlay) hideConfirmOverlay(); });
+DOM.btnControlModeToggle.addEventListener("click", toggleControlMode);
+DOM.btnTriageToggle.addEventListener("click", () => { state.triageMode = !state.triageMode; renderActiveGrid(); });
+DOM.btnExitTriage.addEventListener("click", () => renderMenu("main"));
+DOM.btnTriagePairSwitch.addEventListener("click", () => {
+  const idx = TRIAGE_PAIR_ORDER.indexOf(state.triagePair);
+  state.triagePair = TRIAGE_PAIR_ORDER[(idx + 1) % TRIAGE_PAIR_ORDER.length];
+  DOM.btnTriagePairSwitch.textContent = TRIAGE_PAIR_LABELS[state.triagePair] || TRIAGE_PAIR_LABELS.yesno;
+  renderActiveGrid();
+});
+DOM.btnQuickDyspnea.addEventListener("click", () => triggerTarget(DOM.btnQuickDyspnea, performance.now(), "Touch/Klick"));
+DOM.btnManualPauseHeader.addEventListener("click", () => setManualPaused(!state.manualPaused));
+DOM.btnResumeFromBanner.addEventListener("click", () => setManualPaused(false));
+DOM.btnOnboardingHeader.addEventListener("click", openOnboardingModal);
+DOM.btnCloseOnboarding.addEventListener("click", closeOnboardingModal);
+DOM.onboardingModal.addEventListener("click", (e) => { if (e.target === DOM.onboardingModal) closeOnboardingModal(); });
+
+DOM.btnCompactCamPause.addEventListener("click", () => {
+  if (!state.running) startCamera(DOM.cameraSelect.value || null);
+  else setManualPaused(!state.manualPaused);
+});
+DOM.btnCompactZero.addEventListener("click", () => triggerInstantZero("Kompakt-Leiste"));
+DOM.btnCompactTriage.addEventListener("click", () => { state.triageMode = !state.triageMode; renderActiveGrid(); });
+DOM.btnCompactDrawer.addEventListener("click", openCareDrawer);
+DOM.btnCloseCareDrawer.addEventListener("click", closeCareDrawer);
+DOM.careDrawerModal.addEventListener("click", (e) => { if (e.target === DOM.careDrawerModal) closeCareDrawer(); });
+
+DOM.btnDrawerCamToggle.addEventListener("click", () => {
+  closeCareDrawer();
+  if (state.running) stopCameraCleanly();
+  else startCamera(DOM.cameraSelect.value || null);
+});
+DOM.btnDrawerPauseToggle.addEventListener("click", () => { setManualPaused(!state.manualPaused); closeCareDrawer(); });
+DOM.btnDrawerModeToggle.addEventListener("click", () => { toggleControlMode(); });
+DOM.btnDrawerAudioToggle.addEventListener("click", () => { DOM.btnDryRunToggle.click(); });
+DOM.btnDrawerReadLastThree.addEventListener("click", () => { closeCareDrawer(); DOM.btnReadLastThree.click(); });
+DOM.btnDrawerNightToggle.addEventListener("click", () => { DOM.btnNightSoftToggle.click(); });
+DOM.btnDrawerOnboarding.addEventListener("click", openOnboardingModal);
+DOM.btnDrawerOrientLock.addEventListener("click", toggleOrientationLock);
+DOM.btnDrawerExitClean.addEventListener("click", () => { closeCareDrawer(); state.patientCleanMode = false; syncPatientViewButton(); });
+DOM.btnDrawerReset.addEventListener("click", () => { closeCareDrawer(); openResetModal(); });
+
+DOM.btnNightSoftToggle.addEventListener("click", () => { state.nightSoftMode = !state.nightSoftMode; syncNightSoftButton(); });
+DOM.btnReadLastThree.addEventListener("click", () => {
+  const summary = state.recentRequests.length
+    ? `Zuletzt gemeldet: ${state.recentRequests.join(". ")}.`
+    : "Es wurden in dieser Sitzung noch keine Wünsche gemeldet.";
+  DOM.selectedBannerText.textContent = summary;
+  DOM.selectedBanner.classList.add("visible");
+  speakGerman(summary, true);
+  logEvent(`Vorlesen: ${summary}`);
+});
+DOM.btnExportEval.addEventListener("click", exportAnonymizedEvaluation);
+DOM.painCharButtons.querySelectorAll(".pain-char-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.lastPainChar = state.lastPainChar === btn.dataset.char ? null : btn.dataset.char;
+    syncPainScaleUI();
+  });
+});
+DOM.btnPatientViewToggle.addEventListener("click", () => { state.patientCleanMode = !state.patientCleanMode; syncPatientViewButton(); });
+document.getElementById("btnResetSession").addEventListener("click", openResetModal);
+DOM.btnCancelReset.addEventListener("click", closeResetModal);
+DOM.btnConfirmReset.addEventListener("click", executeSessionReset);
+DOM.resetConfirmModal.addEventListener("click", (e) => { if (e.target === DOM.resetConfirmModal) closeResetModal(); });
+
+document.getElementById("btnQuickBackMain").addEventListener("click", () => renderMenu("main"));
+document.getElementById("btnClearBanner").addEventListener("click", () => { DOM.selectedBanner.classList.remove("visible"); state.rectsDirty = true; });
+function applySensitivityPreset(g, lbl) { state.headGain = g; syncSensitivityUI(); syncCursorVisibility(); logEvent(`Preset „${lbl}“ gewählt.`); }
+DOM.btnPresetSoft.addEventListener("click", () => applySensitivityPreset(0.70, "Sanft"));
+DOM.btnPresetStandard.addEventListener("click", () => applySensitivityPreset(1.00, "Standard"));
+DOM.btnPresetMinimal.addEventListener("click", () => applySensitivityPreset(1.45, "Minimal-Bewegung"));
+DOM.btnBlinkToggle.addEventListener("click", (e) => { state.blinkConfirmEnabled = !state.blinkConfirmEnabled; e.target.textContent = state.blinkConfirmEnabled ? "2×-Blinzeln: AN" : "2×-Blinzeln: AUS"; e.target.classList.toggle("active-toggle", state.blinkConfirmEnabled); if (!state.blinkConfirmEnabled) { state.blinkCount = 0; BlinkUI.reset(); } });
+DOM.btnDwellToggle.addEventListener("click", (e) => { state.dwellEnabled = !state.dwellEnabled; e.target.textContent = state.dwellEnabled ? "Dwell-Klick: AN" : "Dwell-Klick: AUS"; e.target.classList.toggle("active-toggle", state.dwellEnabled); state.dwellTriggeredForCurrentHover = false; if (!state.dwellEnabled) DOM.gazeProgressCircle.style.strokeDashoffset = 138; syncSelectionHint(); });
+DOM.btnDryRunToggle.addEventListener("click", () => {
+  state.dryRun = !state.dryRun;
+  if (state.dryRun && "speechSynthesis" in window) {
+    try { window.speechSynthesis.cancel(); } catch {}
+  }
+  syncAudioModeUI();
+  logEvent(state.dryRun ? "Sprachausgabe (TTS) stummgeschaltet." : "Sprachausgabe (TTS) aktiviert.");
+});
+DOM.btnToggleMesh.addEventListener("click", () => { state.showFullMesh = !state.showFullMesh; syncMeshButton(); });
+DOM.btnPoseMixMode.addEventListener("click", (e) => { state.poseMode = state.poseMode === "strict2D" ? "mean2D" : "strict2D"; e.target.textContent = state.poseMode === "strict2D" ? "Tracking: 4-Pkt 2D (Streng)" : "Tracking: 4-Pkt 2D (Mittel)"; captureNeutralZeroPoint(false); });
+DOM.btnHighpassToggle.addEventListener("click", (e) => {
+  state.highpassEnabled = !state.highpassEnabled;
+  state.highpassOffsetX = 0; state.highpassOffsetY = 0; state.highpassHoldReason = "";
+  e.target.textContent = state.highpassEnabled ? "Relativ-Hochpass: AN" : "Relativ-Hochpass: AUS";
+  e.target.classList.toggle("active-toggle", state.highpassEnabled);
+  state.lastNeutralUiState = "";
+  syncCursorVisibility();
+  logEvent(`Relativ-Hochpass-Filter ${state.highpassEnabled ? "aktiviert" : "deaktiviert"}.`);
+});
+DOM.btnAutoDriftToggle.addEventListener("click", (e) => { state.autoDriftComp = !state.autoDriftComp; e.target.textContent = state.autoDriftComp ? "Auto-Kissen-Drift: AN" : "Auto-Kissen-Drift: AUS"; e.target.classList.toggle("active-toggle", state.autoDriftComp); state.lastNeutralUiState = ""; });
+document.querySelectorAll(".matrix-cell").forEach(el => el.addEventListener("click", () => triggerTarget(el, performance.now(), "Touch/Klick")));
+DOM.sliderHighpassTau.addEventListener("input", (e) => { state.highpassTauSec = parseFloat(e.target.value); DOM.valHighpassTau.textContent = `${state.highpassTauSec.toFixed(1)} s`; syncCursorVisibility(); });
+DOM.sliderHeadGain.addEventListener("input", (e) => { state.headGain = parseFloat(e.target.value); syncSensitivityUI(); syncCursorVisibility(); });
+DOM.sliderPoseDeadzone.addEventListener("input", (e) => { state.poseDeadzone = parseFloat(e.target.value); DOM.valPoseDeadzone.textContent = state.poseDeadzone.toFixed(2); });
+DOM.sliderStepThreshold.addEventListener("input", (e) => { state.stepThresholdDeg = parseFloat(e.target.value); DOM.valStepThreshold.textContent = `${state.stepThresholdDeg.toFixed(1)}°`; syncCursorVisibility(); });
+DOM.sliderStepReturnRatio.addEventListener("input", (e) => { const pct = parseInt(e.target.value, 10); state.stepReturnRatio = pct / 100; DOM.valStepReturnRatio.textContent = `${pct} %`; syncCursorVisibility(); });
+DOM.sliderStillReleaseMs.addEventListener("input", (e) => { state.stillReleaseMs = parseInt(e.target.value, 10); DOM.valStillReleaseMs.textContent = `${state.stillReleaseMs} ms`; });
+DOM.sliderHysteresisPx.addEventListener("input", (e) => { state.hysteresisPx = parseInt(e.target.value, 10); DOM.valHysteresisPx.textContent = `${state.hysteresisPx} px`; });
+DOM.sliderFocusDebounceMs.addEventListener("input", (e) => { state.focusDebounceMs = parseInt(e.target.value, 10); DOM.valFocusDebounceMs.textContent = `${state.focusDebounceMs} ms`; });
+DOM.sliderZoomLevel.addEventListener("input", (e) => { state.zoomLevel = parseFloat(e.target.value); DOM.valZoomLevel.textContent = state.zoomLevel <= 1.01 ? "1.0x (Vollbild)" : `${state.zoomLevel.toFixed(1)}x`; });
+DOM.sliderAccelCurve.addEventListener("input", (e) => { state.accelCurve = parseFloat(e.target.value); DOM.valAccelCurve.textContent = `${state.accelCurve.toFixed(2)}x`; });
+DOM.sliderPitchBoost.addEventListener("input", (e) => { state.pitchBoost = parseFloat(e.target.value); DOM.valPitchBoost.textContent = `${state.pitchBoost.toFixed(2)}x`; });
+DOM.sliderStabilize.addEventListener("input", (e) => { state.stabilize = parseFloat(e.target.value); DOM.valStabilize.textContent = state.stabilize.toFixed(2); updateFilterParams(); });
+DOM.sliderDwell.addEventListener("input", (e) => { state.dwellDuration = parseInt(e.target.value, 10); DOM.valDwell.textContent = `${state.dwellDuration} ms`; });
+DOM.sliderBlinkWindow.value = String(state.blinkWindowMs); DOM.valBlinkWindow.textContent = `${state.blinkWindowMs} ms`;
+DOM.sliderBlinkWindow.addEventListener("input", (e) => { state.blinkWindowMs = parseInt(e.target.value, 10); DOM.valBlinkWindow.textContent = `${state.blinkWindowMs} ms`; localStorage.setItem(STORAGE_KEY_BLINK_WINDOW, String(state.blinkWindowMs)); });
+
+syncAudioModeUI(); syncSensitivityUI(); syncControlModeUI(); syncDelegateButton(); syncMeshButton(); syncPatientViewButton(); syncNightSoftButton(); syncPainScaleUI(); syncCompactAndDrawerUI();
+renderMenu("main"); populateCameraList(); initMediaPipeFaceLandmarker();
+</script>
+</body>
+</html>
