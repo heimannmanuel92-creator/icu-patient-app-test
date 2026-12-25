@@ -2758,21 +2758,14 @@ function processMediaPipeResults(results, now) {
   let equivYawDeg = rawEquivYawDeg;
   let equivPitchDeg = rawEquivPitchDeg;
   state.highpassHoldReason = "";
-  if (state.highpassEnabled) {
+  /* Im Freien Fokus KEIN automatisches Zurückziehen zur Mitte (Hochpass nur im Schritt-Modus!) */
+  if (state.highpassEnabled && state.controlMode === "step") {
     const dtSec = state.lastHighpassTime > 0 ? Math.max(0.005, Math.min(0.20, (now - state.lastHighpassTime) / 1000)) : 0.033;
     state.lastHighpassTime = now;
-    const freezeForBlink = state.controlMode === "free" && state.blinkCount === 1;
-    const slowForOuterHold = state.controlMode === "free" && state.holdIsLocked && Boolean(state.hoveredEl);
-    if (freezeForBlink) {
-      state.highpassHoldReason = "BLINK";
-    } else {
-      const tau = Math.max(0.8, state.highpassTauSec);
-      const scale = slowForOuterHold ? APP_META.highpassOuterHoldFactor : 1.0;
-      if (slowForOuterHold) state.highpassHoldReason = "HOLD";
-      const alpha = (1.0 - Math.exp(-dtSec / tau)) * scale;
-      state.highpassOffsetX += (rawEquivYawDeg - state.highpassOffsetX) * alpha;
-      state.highpassOffsetY += (rawEquivPitchDeg - state.highpassOffsetY) * alpha;
-    }
+    const tau = Math.max(0.8, state.highpassTauSec);
+    const alpha = 1.0 - Math.exp(-dtSec / tau);
+    state.highpassOffsetX += (rawEquivYawDeg - state.highpassOffsetX) * alpha;
+    state.highpassOffsetY += (rawEquivPitchDeg - state.highpassOffsetY) * alpha;
     equivYawDeg = rawEquivYawDeg - state.highpassOffsetX;
     equivPitchDeg = rawEquivPitchDeg - state.highpassOffsetY;
   } else {
@@ -2791,24 +2784,16 @@ function processMediaPipeResults(results, now) {
   }
   const stillMs = state.stillSince > 0 ? (now - state.stillSince) : 0;
 
-  if (state.autoDriftComp && angleStep < APP_META.stillAngleStepThreshold && state.highpassHoldReason !== "BLINK" && !state.manualPaused && !isBlockingModalOpen()) {
-    if (state.controlMode === "step") {
-      if (state.stepArmed && state.stepPendingDir === null) {
-        const withinSoftBand = Math.abs(equivYawDeg) < state.stepThresholdDeg * 0.78 && Math.abs(equivPitchDeg) < state.stepThresholdDeg * 0.70;
-        if (withinSoftBand && stillMs >= 900) {
-          softBlendNeutralTowardCurrent(0.015);
-        } else if (Math.abs(equivYawDeg) < 1.5 && Math.abs(equivPitchDeg) < 1.3) {
-          softBlendNeutralTowardCurrent(0.004);
-        }
-      } else if (!state.stepArmed && stillMs >= 450) {
-        softBlendNeutralTowardCurrent(0.012);
+  if (state.autoDriftComp && state.controlMode === "step" && angleStep < APP_META.stillAngleStepThreshold && !state.manualPaused && !isBlockingModalOpen()) {
+    if (state.stepArmed && state.stepPendingDir === null) {
+      const withinSoftBand = Math.abs(equivYawDeg) < state.stepThresholdDeg * 0.78 && Math.abs(equivPitchDeg) < state.stepThresholdDeg * 0.70;
+      if (withinSoftBand && stillMs >= 900) {
+        softBlendNeutralTowardCurrent(0.015);
+      } else if (Math.abs(equivYawDeg) < 1.5 && Math.abs(equivPitchDeg) < 1.3) {
+        softBlendNeutralTowardCurrent(0.004);
       }
-    } else {
-      if (stillMs >= state.stillReleaseMs && Math.abs(equivYawDeg) < 2.5 && Math.abs(equivPitchDeg) < 2.2) {
-        softBlendNeutralTowardCurrent(0.006);
-      } else if (Math.abs(equivYawDeg) < 1.2 && Math.abs(equivPitchDeg) < 1.0) {
-        softBlendNeutralTowardCurrent(0.003);
-      }
+    } else if (!state.stepArmed && stillMs >= 450) {
+      softBlendNeutralTowardCurrent(0.012);
     }
   }
 
@@ -3470,22 +3455,22 @@ DOM.sliderDwell.addEventListener("input", (e) => { state.dwellDuration = parseIn
 DOM.sliderBlinkWindow.value = String(state.blinkWindowMs); DOM.valBlinkWindow.textContent = `${state.blinkWindowMs} ms`;
 DOM.sliderBlinkWindow.addEventListener("input", (e) => { state.blinkWindowMs = parseInt(e.target.value, 10); DOM.valBlinkWindow.textContent = `${state.blinkWindowMs} ms`; });
 
-/* === TEMPORÄRER REGIE- & ROH-KAMERA-CLIP-RECORDER (100 % RAM-ONLY) === */
+/* === TEMPORÄRER REGIE- & ROH-KAMERA-CLIP-RECORDER (100 % RAM-ONLY, LAYOUT-DYNAMISCH) === */
 const REC_CLIPS = {
   clip1: {
     id: "clip1",
     shortLabel: "Clip 1",
     fileTag: "Clip1_Basis",
-    name: "Clip 1 – Basis, Ruhe & alle 6 Ziele (42 s)",
+    name: "Clip 1 – Basis, Ruhe & alle Bildschirm-Ecken (42 s)",
     cues: [
-      { dur: 4, icon: "◎", title: "Geradeaus schauen (Nullpunkt)", sub: "Entspannt halten – Nullpunkt wird automatisch gesetzt", target: null },
-      { dur: 7, icon: "😐", title: "Ruhe & Reflex-Test", sub: "Kopf ganz ruhig halten + 2× normal blinzeln (Abstand > 2 s)", target: null },
-      { dur: 5, icon: "↖", title: "OBEN-LINKS ansteuern", sub: "Kleine Kopfbewegung auf „Atmung & Tubus“, 2 s ruhig halten", target: "Atmung & Tubus" },
-      { dur: 5, icon: "↑", title: "GANZ OBEN (Luftnot)", sub: "Kopf leicht heben auf den roten Streifen „Luftnot“, 2 s halten", target: "Luftnot / Beklemmung" },
-      { dur: 5, icon: "↗", title: "OBEN-RECHTS ansteuern", sub: "Kopf sanft nach rechts-oben („Lagerung & Komfort“), 2 s halten", target: "Lagerung & Komfort" },
-      { dur: 5, icon: "↘", title: "UNTEN-RECHTS ansteuern", sub: "Kopf nach rechts-unten („Angehörige & Info“), 2 s halten", target: "Angehörige & Info" },
-      { dur: 5, icon: "↙", title: "UNTEN-LINKS ansteuern", sub: "Kopf nach links-unten („Pflege & Bedürfnisse“), 2 s halten", target: "Pflege & Bedürfnisse" },
-      { dur: 6, icon: "◎", title: "Zurück in die Mitte", sub: "Kopf entspannt geradeaus halten bis zum Clip-Ende", target: null }
+      { dur: 4, icon: "◎", title: "Geradeaus schauen (Nullpunkt)", sub: "Entspannt halten – fester Nullpunkt (kein Zurückziehen zur Mitte)", slot: null },
+      { dur: 7, icon: "😐", title: "Ruhe & Reflex-Test", sub: "Kopf ganz ruhig halten + 2× normal blinzeln (Abstand > 2 s)", slot: null },
+      { dur: 5, icon: "↖", titleTpl: "{POS}: „{LABEL}“", sub: "Kleine Kopfbewegung auf die blau markierte Kachel, 2 s halten", slot: "topLeft" },
+      { dur: 5, icon: "↑", titleTpl: "GANZ OBEN: „{LABEL}“", sub: "Kopf leicht heben auf den roten Streifen „Luftnot“, 2 s halten", slot: "topBanner" },
+      { dur: 5, icon: "↗", titleTpl: "{POS}: „{LABEL}“", sub: "Kopf sanft auf die blau markierte Kachel bewegen, 2 s halten", slot: "topRight" },
+      { dur: 5, icon: "↘", titleTpl: "{POS}: „{LABEL}“", sub: "Kopf auf die blau markierte Kachel unten-rechts, 2 s halten", slot: "bottomRight" },
+      { dur: 5, icon: "↙", titleTpl: "{POS}: „{LABEL}“", sub: "Kopf auf die blau markierte Kachel unten-links, 2 s halten", slot: "bottomLeft" },
+      { dur: 6, icon: "◎", title: "Zurück in die Mitte", sub: "Kopf entspannt geradeaus halten bis zum Clip-Ende", slot: null }
     ]
   },
   clip2: {
@@ -3494,13 +3479,13 @@ const REC_CLIPS = {
     fileTag: "Clip2_Trigger",
     name: "Clip 2 – Alle Trigger & Klinik-Flow (45 s)",
     cues: [
-      { dur: 4, icon: "◎", title: "Geradeaus schauen (Nullpunkt)", sub: "Entspannt in Position bleiben", target: null },
-      { dur: 7, icon: "👁×2", title: "2×-Blinzeln auf SCHMERZ", sub: "Auf „Schmerz“ (Oben-Mitte) fahren → 2× bewusst blinzeln!", target: "Schmerz" },
-      { dur: 10, icon: "✓", title: "Schmerz-Flow durchklicken", sub: "Ort (z. B. Brust) → 2× blinzeln → Stärke → 2× blinzeln (einfach natürlich steuern)", target: "Brust / Thorax" },
-      { dur: 5, icon: "↩", title: "Bestätigung / Rückgängig-Test", sub: "Im Overlay kurz ruhig bleiben ODER 2× blinzeln für Rückgängig", target: null },
-      { dur: 7, icon: "😌", title: "Langes Blinzeln (Slow-Blink)", sub: "Auf eine Kachel schauen → Augen 1 Sekunde ZU halten, dann öffnen (2×)", target: null },
-      { dur: 6, icon: "🤨", title: "Augenbrauen hochziehen", sub: "Auf eine Kachel schauen → Augenbrauen 2× deutlich für 0,5 s hochziehen", target: null },
-      { dur: 6, icon: "⚡", title: "Abrutsch-Test beim Blinzeln", sub: "Auf Eck-Kachel zielen & 2× etwas kräftiger blinzeln (wie im Bett)", target: "Atmung & Tubus" }
+      { dur: 4, icon: "◎", title: "Geradeaus schauen (Nullpunkt)", sub: "Entspannt in Position bleiben", slot: null },
+      { dur: 7, icon: "👁×2", titleTpl: "2×-Blinzeln auf „{LABEL}“ ({POS})", sub: "Auf die blau markierte Kachel fahren → 2× bewusst blinzeln!", target: "Schmerz" },
+      { dur: 10, icon: "✓", title: "Schmerz-Flow durchklicken", sub: "Blau markierte Kachel (oder beliebiges Ziel) → 2× blinzeln → Stärke wählen", target: "Brust / Thorax" },
+      { dur: 5, icon: "↩", title: "Bestätigung / Rückgängig-Test", sub: "Im Overlay kurz ruhig bleiben ODER 2× blinzeln für Rückgängig", slot: null },
+      { dur: 7, icon: "😌", title: "Langes Blinzeln (Slow-Blink)", sub: "Auf beliebige Kachel schauen → Augen 1 Sekunde ZU halten, dann öffnen (2×)", slot: null },
+      { dur: 6, icon: "🤨", title: "Augenbrauen hochziehen", sub: "Auf beliebige Kachel schauen → Augenbrauen 2× deutlich für 0,5 s hochziehen", slot: null },
+      { dur: 6, icon: "⚡", titleTpl: "Abrutsch-Test: {POS} („{LABEL}“)", sub: "Auf die blau markierte Eck-Kachel zielen & 2× kräftiger blinzeln", slot: "topLeft" }
     ]
   },
   clip3: {
@@ -3509,13 +3494,13 @@ const REC_CLIPS = {
     fileTag: "Clip3_Stoertest",
     name: "Clip 3 – Steuerkreuz & Klinik-Störtests (50 s)",
     cues: [
-      { dur: 4, icon: "◎", title: "Geradeaus schauen (Nullpunkt)", sub: "Start im Freien Fokus – ruhig halten", target: null, mode: "free" },
-      { dur: 10, icon: "↔", title: "Steuerkreuz-Impulse", sub: "Deutlicher Impuls: LINKS → Mitte, RECHTS → Mitte, RUNTER → Mitte", target: null, mode: "step" },
-      { dur: 7, icon: "⏸", title: "Kopf seitlich liegen lassen", sub: "Kopf leicht nach rechts neigen und 4 s ruhig dort liegen lassen!", target: null, mode: "step" },
-      { dur: 7, icon: "📱", title: "Hand-Holding-Wackeln", sub: "Handy 3× leicht seitlich/hoch verschieben OHNE Kopf zu drehen", target: null, mode: "free" },
-      { dur: 7, icon: "↻", title: "Schräge Haltung (15–20°)", sub: "Handy leicht schräg kippen und langsam nach links & rechts zielen", target: null, mode: "free" },
-      { dur: 7, icon: "✋", title: "Bildrand + Hand vor Kamera", sub: "Kurz Richtung linken Rand bewegen, dann Hand 2,5 s vor Kamera halten", target: null, mode: "free" },
-      { dur: 8, icon: "😮", title: "Mimik- & Tubus-Stress", sub: "Kopf ruhig halten, aber Mund öffnen, schlucken, gähnen, Stirn runzeln", target: null, mode: "free" }
+      { dur: 4, icon: "◎", title: "Geradeaus schauen (Nullpunkt)", sub: "Start im Freien Fokus – ruhig halten", slot: null, mode: "free" },
+      { dur: 10, icon: "↔", title: "Steuerkreuz-Impulse", sub: "Deutlicher Impuls: LINKS → Mitte, RECHTS → Mitte, RUNTER → Mitte", slot: null, mode: "step" },
+      { dur: 7, icon: "⏸", title: "Kopf seitlich liegen lassen", sub: "Kopf leicht nach rechts neigen und 4 s ruhig dort liegen lassen!", slot: null, mode: "step" },
+      { dur: 7, icon: "📱", title: "Hand-Holding-Wackeln", sub: "Handy 3× leicht seitlich/hoch verschieben OHNE Kopf zu drehen", slot: null, mode: "free" },
+      { dur: 7, icon: "↻", title: "Schräge Haltung (15–20°)", sub: "Handy leicht schräg kippen und langsam nach links & rechts zielen", slot: null, mode: "free" },
+      { dur: 7, icon: "✋", title: "Bildrand + Hand vor Kamera", sub: "Kurz Richtung linken Rand bewegen, dann Hand 2,5 s vor Kamera halten", slot: null, mode: "free" },
+      { dur: 8, icon: "😮", title: "Mimik- & Tubus-Stress", sub: "Kopf ruhig halten, aber Mund öffnen, schlucken, gähnen, Stirn runzeln", slot: null, mode: "free" }
     ]
   },
   clip4: {
@@ -3524,10 +3509,10 @@ const REC_CLIPS = {
     fileTag: "Clip4_Nacht",
     name: "Clip 4 – Nachtdienst / Schwachlicht (30 s)",
     cues: [
-      { dur: 4, icon: "🌙", title: "Abgedunkelt: Geradeaus schauen", sub: "Nur Displaylicht / gedimmter Raum – Nullpunkt wird gesetzt", target: null },
-      { dur: 8, icon: "😐", title: "Ruhe-Stabilität im Dunkeln", sub: "Kopf ganz ruhig geradeaus halten + 1× normal blinzeln", target: null },
-      { dur: 10, icon: "↖↘", title: "3 Ziele im Dunkeln ansteuern", sub: "Oben-Links → Unten-Rechts → Oben-Mitte (je ~2 s halten)", target: "Atmung & Tubus" },
-      { dur: 8, icon: "👁×2", title: "2×-Blinzeln im Dunkeln", sub: "Auf Ziel-Kachel 2× bewusst blinzeln, danach 3 s ruhig bleiben", target: "Schmerz" }
+      { dur: 4, icon: "🌙", title: "Abgedunkelt: Geradeaus schauen", sub: "Nur Displaylicht / gedimmter Raum – Nullpunkt wird gesetzt", slot: null },
+      { dur: 8, icon: "😐", title: "Ruhe-Stabilität im Dunkeln", sub: "Kopf ganz ruhig geradeaus halten + 1× normal blinzeln", slot: null },
+      { dur: 10, icon: "↖↘", titleTpl: "3 Ziele im Dunkeln (Start: {POS})", sub: "Blau markierte Kachel → diagonal gegenüber → zurück zur Mitte", slot: "topLeft" },
+      { dur: 8, icon: "👁×2", titleTpl: "2×-Blinzeln auf „{LABEL}“ ({POS})", sub: "Auf die blau markierte Kachel 2× bewusst blinzeln, dann 3 s ruhig", target: "Schmerz" }
     ]
   }
 };
@@ -3610,15 +3595,90 @@ function clearRecTargetHints() {
   document.querySelectorAll(".rec-cue-target-hint").forEach(el => el.classList.remove("rec-cue-target-hint"));
 }
 
-function applyRecTargetHint(targetLabel) {
-  clearRecTargetHints();
-  if (!targetLabel) return;
-  const all = document.querySelectorAll(".gaze-target");
-  for (let i = 0; i < all.length; i++) {
-    if (all[i].dataset.label === targetLabel) {
-      all[i].classList.add("rec-cue-target-hint");
-      break;
+function getLiveGridTiles() {
+  return Array.from(document.querySelectorAll("#dynamicCommGrid .comm-tile"))
+    .map(el => {
+      const r = el.getBoundingClientRect();
+      return { el, r, cx: r.left + r.width * 0.5, cy: r.top + r.height * 0.5 };
+    })
+    .filter(item => item.r.width > 0 && item.r.height > 0);
+}
+
+function describeElementPosition(el) {
+  if (!el) return { pos: "MITTE", arrow: "◎" };
+  if (el.id === "btnQuickDyspnea") return { pos: "GANZ OBEN", arrow: "↑" };
+  const tiles = getLiveGridTiles();
+  if (!tiles.length) return { pos: "MITTE", arrow: "◎" };
+  const minX = Math.min(...tiles.map(t => t.cx)), maxX = Math.max(...tiles.map(t => t.cx));
+  const minY = Math.min(...tiles.map(t => t.cy)), maxY = Math.max(...tiles.map(t => t.cy));
+  const r = el.getBoundingClientRect();
+  const cx = r.left + r.width * 0.5, cy = r.top + r.height * 0.5;
+  const nx = (maxX - minX) > 20 ? (cx - minX) / (maxX - minX) : 0.5;
+  const ny = (maxY - minY) > 20 ? (cy - minY) / (maxY - minY) : 0.5;
+
+  const col = nx < 0.33 ? "LINKS" : (nx > 0.67 ? "RECHTS" : "MITTE");
+  const row = ny < 0.33 ? "OBEN" : (ny > 0.67 ? "UNTEN" : "MITTE");
+
+  if (row === "OBEN" && col === "LINKS") return { pos: "OBEN-LINKS", arrow: "↖" };
+  if (row === "OBEN" && col === "MITTE") return { pos: "OBEN-MITTE", arrow: "↑" };
+  if (row === "OBEN" && col === "RECHTS") return { pos: "OBEN-RECHTS", arrow: "↗" };
+  if (row === "MITTE" && col === "LINKS") return { pos: "MITTE-LINKS", arrow: "←" };
+  if (row === "MITTE" && col === "RECHTS") return { pos: "MITTE-RECHTS", arrow: "→" };
+  if (row === "UNTEN" && col === "LINKS") return { pos: "UNTEN-LINKS", arrow: "↙" };
+  if (row === "UNTEN" && col === "MITTE") return { pos: "UNTEN-MITTE", arrow: "↓" };
+  if (row === "UNTEN" && col === "RECHTS") return { pos: "UNTEN-RECHTS", arrow: "↘" };
+  return { pos: "MITTE", arrow: "◎" };
+}
+
+function resolveCueTargetElement(cue) {
+  if (!cue) return null;
+  if (cue.slot === "topBanner") {
+    const b = document.getElementById("btnQuickDyspnea");
+    return (b && b.getBoundingClientRect().height > 0) ? b : null;
+  }
+  if (cue.slot) {
+    const tiles = getLiveGridTiles();
+    if (!tiles.length) return null;
+    const minX = Math.min(...tiles.map(t => t.cx)), maxX = Math.max(...tiles.map(t => t.cx));
+    const minY = Math.min(...tiles.map(t => t.cy)), maxY = Math.max(...tiles.map(t => t.cy));
+    let refX = minX, refY = minY;
+    if (cue.slot === "topRight") { refX = maxX; refY = minY; }
+    else if (cue.slot === "bottomLeft") { refX = minX; refY = maxY; }
+    else if (cue.slot === "bottomRight") { refX = maxX; refY = maxY; }
+    let best = tiles[0], bestDist = Infinity;
+    for (let i = 0; i < tiles.length; i++) {
+      const d = Math.hypot(tiles[i].cx - refX, tiles[i].cy - refY);
+      if (d < bestDist) { bestDist = d; best = tiles[i]; }
     }
+    return best.el;
+  }
+  if (cue.target) {
+    const all = document.querySelectorAll(".gaze-target");
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].dataset.label === cue.target && all[i].getBoundingClientRect().width > 0) return all[i];
+    }
+  }
+  return null;
+}
+
+function resolveCueDisplay(cue) {
+  const targetEl = resolveCueTargetElement(cue);
+  const label = targetEl ? (targetEl.dataset.label || targetEl.textContent.trim()) : (cue.target || "");
+  const info = targetEl ? describeElementPosition(targetEl) : { pos: "", arrow: cue.icon || "◎" };
+  let title = cue.title || "";
+  if (cue.titleTpl) {
+    title = cue.titleTpl
+      .replace("{POS}", info.pos || "ZIEL")
+      .replace("{LABEL}", label || "Ziel-Kachel");
+  }
+  const icon = (cue.slot || (cue.target && cue.icon !== "👁×2" && cue.icon !== "✓")) ? info.arrow : (cue.icon || info.arrow);
+  return { targetEl, label, pos: info.pos, icon, title };
+}
+
+function applyRecTargetHintEl(targetEl) {
+  clearRecTargetHints();
+  if (targetEl && document.body.contains(targetEl)) {
+    targetEl.classList.add("rec-cue-target-hint");
   }
 }
 
@@ -3679,21 +3739,23 @@ function enterCue(index, now) {
   recState.cueStartPerf = now;
   const cue = clip.cues[index];
   if (cue.mode) setControlModeExplicit(cue.mode);
+  const resolved = resolveCueDisplay(cue);
   recState.cueLog.push({
     step: index + 1,
-    title: cue.title,
-    target: cue.target || null,
+    title: resolved.title,
+    target: resolved.label || null,
+    targetPosition: resolved.pos || null,
     mode: state.controlMode,
     tStartMs: Math.round(now - recState.recStartPerf),
     tEndMs: null
   });
   recDom.stepCounter.textContent = `Schritt ${index + 1}/${clip.cues.length}`;
-  recDom.cueIcon.textContent = cue.icon;
-  recDom.cueTitle.textContent = cue.title;
+  recDom.cueIcon.textContent = resolved.icon;
+  recDom.cueTitle.textContent = resolved.title;
   recDom.cueSub.textContent = cue.sub;
   recDom.cueSec.textContent = `${cue.dur}s`;
   recDom.progressFill.style.width = "0%";
-  applyRecTargetHint(cue.target);
+  applyRecTargetHintEl(resolved.targetEl);
   playRecBeep(index === 0 ? 880 : 720, 100, 0.08);
 }
 
@@ -3803,7 +3865,10 @@ function launchMediaRecorderNow() {
     const remaining = Math.max(0, curCue.dur - cueElapsed);
     recDom.cueSec.textContent = `${Math.ceil(remaining)}s`;
     recDom.progressFill.style.width = `${Math.min(100, (cueElapsed / curCue.dur) * 100).toFixed(1)}%`;
-    if (curCue.target) applyRecTargetHint(curCue.target);
+    if (curCue.slot || curCue.target) {
+      const liveResolved = resolveCueDisplay(curCue);
+      applyRecTargetHintEl(liveResolved.targetEl);
+    }
 
     if (cueElapsed >= curCue.dur) {
       if (recState.cueIndex + 1 < clip.cues.length) {
